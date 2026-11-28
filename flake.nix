@@ -372,12 +372,6 @@
             ''{"build":{"beforeBundleCommand":""}}''
           ];
 
-          # No updater signing key in the sandbox.
-          preBuild = ''
-            substituteInPlace src-tauri/tauri.conf.json \
-              --replace-fail '"createUpdaterArtifacts": true' '"createUpdaterArtifacts": false'
-          '';
-
           postFixup = ''
             wrapProgram $out/bin/thoth \
               --prefix PATH : ${pkgs.lib.makeBinPath [
