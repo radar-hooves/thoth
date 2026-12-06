@@ -150,8 +150,8 @@ for (const f of files.filter((f) => f.endsWith('.svelte'))) {
 // page: the breadcrumbs' last crumb is the title and the shell writes the one
 // hidden <h1>. A page that writes an <h1>, or composes PageHeader (which draws
 // one, and a trail, over the rail's), draws a second title. A section heading
-// (<h2>, <h3>) is the page's own content and is right; the lead sentence is
-// PageLead's. Children are read one level deep, as rule 3 reads them.
+// (<h2>, <h3>) is the page's own content and is right; the page's title and
+// byline are PageLead's. Children are read one level deep, as rule 3 reads them.
 // ---------------------------------------------------------------------------
 const H1 = /<h1[\s>]/;
 const PAGE_HEADER = /<PageHeader[\s>/]/;

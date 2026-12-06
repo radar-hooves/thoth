@@ -24,8 +24,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@poodle64/design-tokens": "^2026.8.0",
-    "@poodle64/ui": "^2026.11.12",
+    "@poodle64/design-tokens": "^2026.12.1",
+    "@poodle64/ui": "^2026.12.2",
     "@tauri-apps/api": "2.12.5",
     "@tauri-apps/plugin-autostart": "2.7.0",
     "@tauri-apps/plugin-clipboard-manager": "2.5.0",
