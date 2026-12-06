@@ -5,7 +5,9 @@ on:
   push: { branches: [main], tags: ['v*'] }
   pull_request:
   workflow_dispatch: { inputs: { roll: { default: '' } } }
-concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: '${{ github.event_name == ''pull_request'' }}' }
+# A dispatch carrying a roll has a group of its own: a later push never displaces it. Off main
+# a newer run on a ref replaces the older; main's runs release, so they queue and finish.
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}${{ inputs.roll && format(''-roll-{0}'', github.run_id) || '''' }}', cancel-in-progress: '${{ github.ref != ''refs/heads/main'' }}' }
 permissions: { contents: read, actions: read, id-token: write }
 jobs:
   change:
