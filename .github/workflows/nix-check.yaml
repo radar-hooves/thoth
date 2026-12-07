@@ -21,11 +21,9 @@ name: Nix
 # actually built, and it is the single most drift-prone value in the repo.
 # Evaluation alone would not catch it. It costs seconds.
 #
-# It used to have to be "refreshed by hand whenever pnpm-lock.yaml changes",
-# which made every Renovate PR fail on arrival: a bot cannot run Nix, so each
-# dependency update sat red until a human regenerated the hash. Tier 1 now
-# regenerates it instead of merely reporting it stale, and pushes the
-# correction to the PR branch. See scripts/update-pnpm-deps-hash.sh.
+# Tier 1 regenerates a stale hash on a PR, so a bot-authored dependency update
+# needs no human to unblock it, and pushes the correction to the PR branch.
+# See scripts/update-pnpm-deps-hash.sh.
 #
 # `main` is verify-only: a stale hash there fails the job rather than being
 # silently rewritten, because on main it means something bypassed a PR.
