@@ -44,9 +44,15 @@ fi
 # substitution would corrupt.
 readonly BLOCK_START='pnpmDeps = pkgs.fetchPnpmDeps {'
 
-if ! grep -qF "$BLOCK_START" "$FLAKE"; then
+# Only grep's exit 1 means the block is absent; a grep that could not run is not "nothing to refresh".
+found=0
+grep -qF "$BLOCK_START" "$FLAKE" || found=$?
+if [ "$found" -eq 1 ]; then
   echo "flake.nix packages no pnpm dependencies; nothing to refresh."
   exit 0
+elif [ "$found" -ne 0 ]; then
+  echo "error: could not search $FLAKE (grep exit $found)" >&2
+  exit 2
 fi
 
 if ! command -v nix >/dev/null 2>&1; then

@@ -409,8 +409,8 @@
         # package break shows up in `nix build`, but a module that stopped
         # instantiating — a renamed package attribute, an option type that no
         # longer accepts its default — is invisible until a NixOS user tries
-        # to rebuild. These make `nix flake check` catch that, which the Nix
-        # workflow runs on every PR (.github/workflows/nix-check.yaml).
+        # to rebuild. These make `nix flake check` catch that, which
+        # the change pipeline runs.
         #
         # Evaluation IS the assertion here, so these stay cheap and are still
         # meaningful under `nix flake check --no-build`.
