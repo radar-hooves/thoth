@@ -32,18 +32,6 @@
           targets = pkgs.lib.optionals pkgs.stdenv.isLinux [ "x86_64-pc-windows-msvc" ];
         };
 
-        # The pinned nixpkgs package cannot splat the current Windows 11 SDK.
-        windowsCargoXwin = (pkgs.cargo-xwin.override { inherit rustPlatform; }).overrideAttrs (finalAttrs: _: {
-          version = "0.23.1";
-          src = pkgs.fetchFromGitHub {
-            owner = "rust-cross";
-            repo = "cargo-xwin";
-            rev = "v${finalAttrs.version}";
-            hash = "sha256-JQYAYCCN/dWvX1oqFX/MjvtPuCA3k8WbHmmGBxG9ylA=";
-          };
-          cargoHash = "sha256-FRK4bCTPAPWGov8vEFr9XdqCNoeXeyFdyiWV5x+4WYY=";
-        });
-
         # Windows import libraries for the Linux cross-build; no loader runs here.
         windowsVulkanSdk = pkgs.runCommand "thoth-windows-vulkan-sdk" {
           nativeBuildInputs = [ pkgs.llvmPackages.llvm ];
@@ -106,7 +94,7 @@
           librsvg
           alsa-lib
           # Windows NSIS cross-build and archive extraction.
-          windowsCargoXwin
+          cargo-xwin
           llvmPackages.clang-unwrapped
           lld
           llvm
@@ -255,6 +243,9 @@
 
           # libclang for whisper.cpp bindgen
           LIBCLANG_PATH = pkgs.lib.makeLibraryPath [ pkgs.llvmPackages.libclang ];
+
+          # This SDK's headers are available to the pinned cargo-xwin.
+          XWIN_SDK_VERSION = pkgs.lib.optionalString pkgs.stdenv.isLinux "10.0.22621";
 
           # Only the Windows release row promotes this to VULKAN_SDK.
           THOTH_WINDOWS_VULKAN_SDK = pkgs.lib.optionalString pkgs.stdenv.isLinux "${windowsVulkanSdk}";
