@@ -434,6 +434,18 @@
         devShells.default = mkThothShell { };
         devShells.cuda = mkThothShell { gpuParakeet = true; };
 
+        # Windows release row. nix re-derives CMAKE_LIBRARY_PATH on entry, so the
+        # cross-build environment is set here, inside the shell, never by the caller.
+        devShells.windows = self.devShells.${system}.default.overrideAttrs (old: {
+          shellHook = old.shellHook + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+
+            export VULKAN_SDK="$THOTH_WINDOWS_VULKAN_SDK"
+            export CMAKE_LIBRARY_PATH="$THOTH_WINDOWS_VULKAN_SDK/Lib''${CMAKE_LIBRARY_PATH:+:$CMAKE_LIBRARY_PATH}"
+            export CMAKE_POLICY_DEFAULT_CMP0091=NEW
+            export CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          '';
+        });
+
         # Module instantiation checks (issue #117).
         #
         # The modules below are the only outputs nothing else exercises: a

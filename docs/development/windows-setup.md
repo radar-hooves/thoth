@@ -14,8 +14,10 @@ default features. It stages the Vulkan import library and its Linux-host link
 alias from the flake, then creates the `PathCch.lib` case alias in a job-local
 directory.
 
-The Windows row uses CMake's `MultiThreaded` runtime to match Sherpa's static
-`/MT` archive. `SOURCE_DATE_EPOCH` selects GGML's portable CPU baseline and makes
+The row runs in the flake's `windows` dev shell, which sets `VULKAN_SDK`, prefixes
+`CMAKE_LIBRARY_PATH` with the Vulkan import library directory (nix re-derives it on
+entry, so a caller cannot). It selects CMake's `MultiThreaded` runtime to match
+Sherpa's static `/MT` archive. `SOURCE_DATE_EPOCH` selects GGML's portable CPU baseline and makes
 its build timestamp reproducible.
 
 `scripts/fetch-windows-vulkan-runtime.sh` verifies LunarG's pinned x64 runtime

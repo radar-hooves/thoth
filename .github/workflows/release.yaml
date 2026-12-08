@@ -167,7 +167,7 @@ jobs:
       - name: Prepare Windows cross-build
         if: matrix.platform == 'windows'
         run: |
-          nix develop --command bash -eu <<'WINDOWS_BUILD'
+          nix develop .#windows --command bash -eu <<'WINDOWS_BUILD'
             pnpm install --frozen-lockfile
             bash scripts/fetch-windows-vulkan-runtime.sh src-tauri/windows-runtime
             export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/cargo-xwin}"
@@ -178,11 +178,7 @@ jobs:
             ln -s "$pathcch" "$windows_libs/PathCch.lib"
             {
               echo "XWIN_CACHE_DIR=$XWIN_CACHE_DIR"
-              echo "VULKAN_SDK=$THOTH_WINDOWS_VULKAN_SDK"
-              echo "CMAKE_LIBRARY_PATH=$THOTH_WINDOWS_VULKAN_SDK/Lib"
               echo "LIB=$THOTH_WINDOWS_VULKAN_SDK/Lib;$windows_libs${LIB:+;$LIB}"
-              echo "CMAKE_POLICY_DEFAULT_CMP0091=NEW"
-              echo "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
               echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
             } >> "$GITHUB_ENV"
           WINDOWS_BUILD
@@ -208,7 +204,7 @@ jobs:
         with:
           # huginn: build with its Xcode toolchain, then verify the signed bundles
           # before this action packages or uploads anything.
-          tauriScript: ${{ matrix.platform == 'windows' && 'nix develop --command bash scripts/tauri-release.sh' || 'bash scripts/tauri-release.sh' }}
+          tauriScript: ${{ matrix.platform == 'windows' && 'nix develop .#windows --command bash scripts/tauri-release.sh' || 'bash scripts/tauri-release.sh' }}
           tagName: v__VERSION__
           releaseName: 'Thoth v__VERSION__'
           releaseBody: 'See the assets below to download this version and install.'
