@@ -1,7 +1,8 @@
 //! Thoth - Privacy-first voice transcription
 //!
-//! Desktop application for macOS and Linux.
+//! Desktop application for macOS, Linux, and Windows.
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use tauri::Manager;
 
 use crate::error::Error;

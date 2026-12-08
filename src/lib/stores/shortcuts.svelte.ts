@@ -48,22 +48,26 @@ export function reportShortcutFailures(failed: ShortcutConflict[] | null | undef
 export function formatForDisplay(accelerator: string): string {
   if (!accelerator) return '';
 
+  const isMac = navigator.platform.includes('Mac');
+  const isWindows = navigator.platform.includes('Win');
+
   return (
     accelerator
       // Handle right-side modifier codes first (before generic replacements)
       .replace(/ShiftRight/g, 'Right ⇧')
       .replace(/ShiftLeft/g, 'Left ⇧')
-      .replace(/AltRight/g, navigator.platform.includes('Mac') ? 'Right ⌥' : 'Right Alt')
-      .replace(/AltLeft/g, navigator.platform.includes('Mac') ? 'Left ⌥' : 'Left Alt')
-      .replace(/ControlRight/g, 'Right ⌃')
-      .replace(/ControlLeft/g, 'Left ⌃')
-      .replace(/MetaRight/g, 'Right ⌘')
-      .replace(/MetaLeft/g, 'Left ⌘')
+      .replace(/AltRight/g, isMac ? 'Right ⌥' : 'Right Alt')
+      .replace(/AltLeft/g, isMac ? 'Left ⌥' : 'Left Alt')
+      .replace(/ControlRight/g, isWindows ? 'Right Ctrl' : 'Right ⌃')
+      .replace(/ControlLeft/g, isWindows ? 'Left Ctrl' : 'Left ⌃')
+      .replace(/MetaRight/g, isWindows ? 'Right Win' : 'Right ⌘')
+      .replace(/MetaLeft/g, isWindows ? 'Left Win' : 'Left ⌘')
       // Then generic modifiers
-      .replace(/CommandOrControl/g, navigator.platform.includes('Mac') ? '⌘' : 'Ctrl')
+      .replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl')
       .replace(/Command/g, '⌘')
-      .replace(/Control/g, '⌃')
-      .replace(/Alt/g, navigator.platform.includes('Mac') ? '⌥' : 'Alt')
+      .replace(/Control/g, isWindows ? 'Ctrl' : '⌃')
+      .replace(/\b(?:Meta|Super)\b/g, (key) => (isWindows ? 'Win' : key))
+      .replace(/Alt/g, isMac ? '⌥' : 'Alt')
       .replace(/Shift/g, '⇧')
       .replace(/\+/g, ' ')
   );
@@ -95,19 +99,17 @@ export function validateShortcut(accelerator: string): string | null {
   }
 
   // Check for at least one non-modifier key
-  // Note: Right-side modifier codes (ShiftRight, AltRight, etc.) count as main keys
-  const modifiers = new Set(['CommandOrControl', 'Command', 'Control', 'Alt', 'Shift', 'Meta']);
-  const rightModifierCodes = new Set([
-    'ShiftRight',
-    'ShiftLeft',
-    'ControlRight',
-    'ControlLeft',
-    'AltRight',
-    'AltLeft',
-    'MetaRight',
-    'MetaLeft',
+  // Side-specific modifier codes (ShiftRight, AltRight, etc.) count as main keys.
+  const modifiers = new Set([
+    'CommandOrControl',
+    'Command',
+    'Control',
+    'Alt',
+    'Shift',
+    'Meta',
+    'Super',
   ]);
-  const hasNonModifier = parts.some((part) => !modifiers.has(part) || rightModifierCodes.has(part));
+  const hasNonModifier = parts.some((part) => !modifiers.has(part));
 
   if (!hasNonModifier) {
     return 'Shortcut must include a non-modifier key';

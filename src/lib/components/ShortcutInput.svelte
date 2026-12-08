@@ -129,7 +129,7 @@
         // Show validation error only if we have a non-modifier key and it's invalid
         if (event.payload.accelerator && !event.payload.isValid) {
           const hasNonModifier = event.payload.keys.some(
-            (k) => !['Cmd', 'Ctrl', 'Alt', 'Shift', 'Super', 'Meta'].includes(k)
+            (k) => !['Cmd', 'Ctrl', 'Alt', 'Shift', 'Super', 'Meta', 'Win'].includes(k)
           );
           if (hasNonModifier) {
             validationError = 'Invalid shortcut combination';

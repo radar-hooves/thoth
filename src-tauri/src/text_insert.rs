@@ -7,9 +7,14 @@ use crate::config::TypingTool;
 use crate::error::Error;
 use std::thread;
 use std::time::Duration;
+use tracing::debug;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use tracing::info;
 #[cfg(target_os = "linux")]
 use tracing::warn;
-use tracing::{debug, info};
+
+#[cfg(windows)]
+mod windows;
 
 /// Method used to insert text into the target application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -18,7 +23,7 @@ pub enum InsertionMethod {
     /// Works with most applications but slower for long text.
     #[default]
     Typing,
-    /// Paste from clipboard using Cmd+V (macOS) or Ctrl+Shift+V (Linux).
+    /// Paste from clipboard using the platform's paste shortcut.
     /// Faster but temporarily modifies clipboard contents.
     Paste,
 }
@@ -226,7 +231,12 @@ impl TextInsertService {
             self.insert_by_typing_linux(text)
         }
 
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(windows)]
+        {
+            windows::type_text(text, self.config.keystroke_delay_ms)
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         {
             Err("Text insertion not supported on this platform".to_string())
         }
@@ -266,7 +276,7 @@ impl TextInsertService {
             return Err("Failed to paste on Wayland".to_string());
         }
 
-        // macOS / Linux X11: arboard clipboard + keystroke paste.
+        // arboard clipboard + keystroke paste.
         let mut clipboard =
             arboard::Clipboard::new().map_err(|e| format!("Failed to access clipboard: {}", e))?;
 
@@ -287,6 +297,9 @@ impl TextInsertService {
         {
             self.paste_linux()?;
         }
+
+        #[cfg(windows)]
+        windows::paste()?;
 
         Ok(())
     }
@@ -1030,7 +1043,12 @@ pub fn send_auto_submit(combo: crate::config::AutoSubmit) -> Result<(), String> 
         send_submit_linux(combo)
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        windows::submit(combo)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         Err("Auto-submit is not supported on this platform".to_string())
     }

@@ -2,8 +2,7 @@ fn main() {
     // whisper-rs Metal code uses @available() checks that require the Clang runtime
     // (___isPlatformVersionAtLeast). When sherpa-rs is excluded (no parakeet feature),
     // this runtime isn't linked transitively, so we must link it explicitly.
-    #[cfg(target_os = "macos")]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         if let Ok(output) = std::process::Command::new("clang")
             .arg("--print-runtime-dir")
             .output()

@@ -197,9 +197,9 @@ ashpd = { version = "0.13", default-features = false, features = ["tokio", "glob
 # X11 support for display server detection and mouse tracking
 x11rb = { version = "0.14", features = ["allow-unsafe-code"] }
 
-# Windows - CPU mode with optional GPU via features
+# Windows - Vulkan release backend; raw API reads the registered GPU devices.
 [target.'cfg(target_os = "windows")'.dependencies]
-whisper-rs = { version = "0.16", default-features = false }
+whisper-rs = { version = "0.16", default-features = false, features = ["raw-api"] }
 
 [dev-dependencies]
 mockito = "1"

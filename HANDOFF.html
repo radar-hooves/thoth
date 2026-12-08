@@ -131,7 +131,7 @@ No scripts, no external loads, no secret values, no names of anyone outside the 
 <header class="masthead">
 <p class="eyebrow">Thoth</p>
 <h1>Open work</h1>
-<p class="updated">Updated <time datetime="2026-12-08">08/12/2026</time></p>
+<p class="updated">Updated <time datetime="2026-12-09">09/12/2026</time></p>
 </header>
 
 <section class="operator" aria-labelledby="for-the-operator">
@@ -166,6 +166,14 @@ No scripts, no external loads, no secret values, no names of anyone outside the 
 
 <section class="threads" aria-labelledby="threads">
 <h2 id="threads">Threads</h2>
+
+<details class="thread" id="windows-release">
+<summary><h3>Windows installer</h3><span class="state">Thoth’s Windows code and installer configuration are ready for the factory’s Windows build leg.</span></summary>
+<p class="next" data-id="windows-release-build" data-track="radar-hooves/app-factory#208">Use the factory Windows release and runner to build the per-user NSIS installer. The <a href="docs/development/windows-setup.md">Windows build notes</a> specify the speech features and the app-local Vulkan loader.</p>
+<ul class="items">
+<li data-id="windows-release-acceptance" data-track="radar-hooves/app-factory#208">Exercise both shortcut types, microphone, paste and clipboard restore, tray, autostart, and both speech engines from the installed app. Check Whisper with and without a Vulkan driver.</li>
+</ul>
+</details>
 
 <details class="thread" id="release-renovate">
 <summary><h3>Renovate and the next release</h3><span class="state">2026.12.0 is prepared; three dependency PRs need fresh green checks before release.</span></summary>

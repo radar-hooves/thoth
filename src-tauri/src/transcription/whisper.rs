@@ -19,8 +19,8 @@ impl WhisperTranscriptionService {
     ///
     /// GPU acceleration is enabled by default:
     /// - macOS: Uses Metal GPU (always available)
-    /// - Linux: Uses CUDA, HIP/ROCm, or Vulkan if compiled with the respective feature
-    /// - If GPU initialization fails on Linux, falls back to CPU automatically
+    /// - Linux/Windows: Uses the GPU backend selected by Cargo features
+    /// - If GPU initialization fails, falls back to CPU automatically
     pub fn new(model_path: &Path) -> Result<Self> {
         if !model_path.exists() {
             return Err(anyhow!("Whisper model not found: {}", model_path.display()));
@@ -90,10 +90,10 @@ impl WhisperTranscriptionService {
         let ctx = WhisperContext::new_with_params(model_str, params)
             .map_err(|e| anyhow!("Failed to load Whisper model with GPU: {:?}", e))?;
 
-        #[cfg(feature = "cuda")]
-        tracing::info!("Whisper model loaded with CUDA GPU acceleration");
-        #[cfg(not(feature = "cuda"))]
-        tracing::info!("Whisper model loaded (GPU acceleration requires --features cuda)");
+        tracing::info!(
+            compiled_backend = %crate::platform::GpuBackendType::compiled(),
+            "Whisper model loaded with GPU requested; CPU fallback available"
+        );
 
         Ok(ctx)
     }

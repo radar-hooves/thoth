@@ -173,9 +173,7 @@ fn position_for_style<R: Runtime>(
             tracing::debug!("Cursor-dot indicator at {:?}", xy);
             return Ok(());
         }
-        tracing::info!(
-            "Cursor position unavailable (Wayland or no pointer); using bottom-centre fallback"
-        );
+        tracing::info!("Using bottom-centre recording indicator position");
     }
 
     let mon = placement_monitor(app, indicator)?;
@@ -210,12 +208,7 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         return Ok(());
     }
 
-    // On Wayland the compositor controls window placement: a client cannot read
-    // the global cursor position or set an absolute window position. The
-    // cursor-dot style therefore cannot follow the cursor; fall back to the
-    // fixed position and skip cursor tracking. The window still shows; only its
-    // placement is the compositor's choice.
-    let cursor_following_possible = !crate::shortcuts::is_wayland();
+    let cursor_following_possible = mouse_tracker::cursor_following_supported();
 
     let indicator = app
         .get_webview_window(INDICATOR_WINDOW_LABEL)
@@ -233,7 +226,7 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
 
     position_for_style(app, &indicator, style, cursor_following_possible)?;
 
-    // On macOS, show after positioning
+    // Show after positioning on macOS and Windows.
     #[cfg(not(target_os = "linux"))]
     {
         indicator.show().map_err(|e| e.to_string())?;
@@ -309,6 +302,14 @@ pub(crate) fn maybe_play_start_indicator<R: Runtime>(app: &AppHandle<R>) {
 /// On macOS the window is shown briefly off-screen, then hidden for real. On
 /// Linux it is left hidden (no show/hide cycle; see the comment in the body).
 pub fn prewarm_indicator_window(app: &AppHandle) {
+    #[cfg(windows)]
+    if let Some(window) = app.get_webview_window(INDICATOR_WINDOW_LABEL) {
+        // Keep the foreground editor focused while showing the indicator.
+        if let Err(e) = window.set_focusable(false) {
+            tracing::warn!(error = %e, "Failed to make recording indicator non-focusable");
+        }
+    }
+
     if crate::shortcuts::is_wayland() {
         tracing::info!(
             "Wayland session: recording indicator uses a fixed position (the compositor controls \
@@ -332,19 +333,17 @@ pub fn prewarm_indicator_window(app: &AppHandle) {
             // some Wayland compositors). The webview is created and loads its
             // content with the window; the first real show() maps it. The minor
             // first-show latency is preferable to a stuck floating window.
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             {
                 let _ = &window; // used only in the non-linux branch below
-                tracing::info!(
-                    "Recording indicator window ready (Linux - left hidden; no show/hide pre-warm)"
-                );
+                tracing::info!("Recording indicator window ready (left hidden)");
             }
 
             // On macOS, briefly show off-screen to map the window and load the
             // webview, then hide it. A permanently-visible window would be
             // remapped on-screen by the window server at launch/display-wake,
             // causing a stray floating indicator.
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             {
                 // Park off-screen first so the brief pre-warm show is never visible.
                 if let Err(e) = window.set_position(tauri::Position::Logical(LogicalPosition::new(

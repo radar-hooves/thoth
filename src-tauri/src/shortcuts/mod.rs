@@ -5,6 +5,8 @@
 //!
 //! Platform support:
 //! - macOS: Tauri's GlobalShortcut plugin
+//! - Windows: Tauri's GlobalShortcut plugin; modifier-only keys use the shared
+//!   keyboard service's `device_query` polling, as on macOS and X11.
 //! - Linux X11: Tauri's GlobalShortcut plugin
 //! - Linux Wayland: the XDG Desktop Portal `GlobalShortcuts` interface, where
 //!   the compositor implements it (KDE, wlroots-based compositors, GNOME 48+).

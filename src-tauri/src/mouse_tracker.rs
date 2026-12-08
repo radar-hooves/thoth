@@ -166,6 +166,10 @@ fn get_mouse_position() -> Option<(f64, f64)> {
     None
 }
 
+pub(crate) fn cursor_following_supported() -> bool {
+    !cfg!(windows) && !crate::shortcuts::is_wayland()
+}
+
 /// Get the initial indicator position based on the current cursor location.
 ///
 /// Returns the offset position `(x, y)` ready for `set_position()`, or `None`
@@ -235,12 +239,7 @@ pub fn start_tracking() {
     // thread would burn wake-ups polling for a value it can never read and the
     // indicator would never move. Refuse to start and let the caller fall back
     // to a fixed indicator position instead.
-    #[cfg(target_os = "linux")]
-    if crate::shortcuts::is_wayland() {
-        tracing::info!(
-            "Wayland session: cursor-following indicator disabled (Wayland does not expose \
-             global cursor position); using a fixed indicator position instead"
-        );
+    if !cursor_following_supported() {
         return;
     }
 

@@ -1102,9 +1102,10 @@ async fn process_audio(
                 let advisory = if config.insertion_method == "typing" {
                     format!("Thoth could not type the transcription: {e}")
                 } else {
+                    let paste_key = if cfg!(windows) { "Ctrl+V" } else { "Cmd+V" };
                     format!(
                         "Thoth could not paste the transcription: {e}\n\nThe text has been left \
-                         on your clipboard — press Cmd+V to paste it manually."
+                         on your clipboard — press {paste_key} to paste it manually."
                     )
                 };
                 if let Err(emit_err) = app.emit("text-insertion-failed", advisory) {

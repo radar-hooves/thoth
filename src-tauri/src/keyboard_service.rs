@@ -835,8 +835,18 @@ fn right_modifier_to_display(key: &Keycode) -> String {
     match key {
         Keycode::RShift => "Right Shift".to_string(),
         Keycode::RControl => "Right Ctrl".to_string(),
-        Keycode::RAlt => "Right Option".to_string(),
-        Keycode::RMeta => "Right Cmd".to_string(),
+        Keycode::RAlt => if cfg!(target_os = "windows") {
+            "Right Alt"
+        } else {
+            "Right Option"
+        }
+        .to_string(),
+        Keycode::RMeta => if cfg!(target_os = "windows") {
+            "Right Win"
+        } else {
+            "Right Cmd"
+        }
+        .to_string(),
         _ => format!("{:?}", key),
     }
 }
@@ -858,7 +868,22 @@ fn format_keys(keys: &HashSet<Keycode>) -> (String, Vec<String>, bool) {
             }
         }
     } else {
-        // Check for modifiers first (in consistent order)
+        // Windows and Control are distinct keys on Windows. CommandOrControl
+        // resolves to Control there, so it cannot represent the Windows key.
+        #[cfg(target_os = "windows")]
+        {
+            if keys.contains(&Keycode::LMeta) || keys.contains(&Keycode::RMeta) {
+                parts.push("Super".to_string());
+                key_names.push("Win".to_string());
+            }
+            if keys.contains(&Keycode::LControl) || keys.contains(&Keycode::RControl) {
+                parts.push("Control".to_string());
+                key_names.push("Ctrl".to_string());
+            }
+        }
+
+        // Keep the existing macOS/Linux capture mapping.
+        #[cfg(not(target_os = "windows"))]
         if keys.contains(&Keycode::LMeta) || keys.contains(&Keycode::RMeta) {
             parts.push("CommandOrControl".to_string());
             key_names.push("Cmd".to_string());
@@ -1075,7 +1100,14 @@ mod tests {
         keys.insert(Keycode::Y);
 
         let (accelerator, _, is_valid) = format_keys(&keys);
-        assert_eq!(accelerator, "CommandOrControl+Y");
+        assert_eq!(
+            accelerator,
+            if cfg!(target_os = "windows") {
+                "Super+Y"
+            } else {
+                "CommandOrControl+Y"
+            }
+        );
         assert!(is_valid);
     }
 
@@ -1126,7 +1158,30 @@ mod tests {
 
         let (accelerator, key_names, is_valid) = format_keys(&keys);
         assert_eq!(accelerator, "AltRight");
-        assert_eq!(key_names, vec!["Right Option"]);
+        assert_eq!(
+            key_names,
+            vec![if cfg!(target_os = "windows") {
+                "Right Alt"
+            } else {
+                "Right Option"
+            }]
+        );
+        assert!(is_valid);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_capture_keeps_windows_and_control_modifiers_distinct() {
+        let keys = HashSet::from([Keycode::LMeta, Keycode::LControl, Keycode::Y]);
+        let (accelerator, names, is_valid) = format_keys(&keys);
+        assert_eq!(accelerator, "Super+Control+Y");
+        assert_eq!(names, vec!["Win", "Ctrl", "Y"]);
+        assert!(is_valid);
+
+        let keys = HashSet::from([Keycode::RMeta]);
+        let (accelerator, names, is_valid) = format_keys(&keys);
+        assert_eq!(accelerator, "MetaRight");
+        assert_eq!(names, vec!["Right Win"]);
         assert!(is_valid);
     }
 

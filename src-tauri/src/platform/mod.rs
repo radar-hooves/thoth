@@ -6,6 +6,9 @@ pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
+#[cfg(target_os = "windows")]
+mod windows;
+
 // Re-export GPU types for convenience
 #[cfg(target_os = "linux")]
 pub use linux::{GpuBackend, GpuDetectionResult, GpuInfo};
@@ -152,16 +155,13 @@ pub fn get_gpu_info() -> Result<SystemGpuInfo, Error> {
 
     #[cfg(target_os = "windows")]
     {
+        let detected_gpus = windows::detected_gpus();
         Ok(SystemGpuInfo {
-            compiled_backend: if cfg!(feature = "cuda") {
-                "CUDA".to_string()
-            } else {
-                "CPU".to_string()
-            },
-            gpu_available: cfg!(feature = "cuda"),
-            gpu_name: None,
-            vram_mb: None,
-            detected_gpus: vec![],
+            compiled_backend: GpuBackendType::compiled().to_string(),
+            gpu_available: !detected_gpus.is_empty(),
+            gpu_name: detected_gpus.first().map(|gpu| gpu.name.clone()),
+            vram_mb: detected_gpus.first().and_then(|gpu| gpu.vram_mb),
+            detected_gpus,
             permissions: permissions(),
         })
     }
