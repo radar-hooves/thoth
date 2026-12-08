@@ -1,6 +1,6 @@
 [package]
 name = "thoth"
-version = "2026.12.0"
+version = "2026.12.1"
 description = "Private, offline voice transcription for macOS, Linux and Windows: press a key, speak, and the text lands at your cursor"
 authors = ["poodle64"]
 license = "MIT"
