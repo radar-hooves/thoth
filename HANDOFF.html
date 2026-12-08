@@ -131,7 +131,7 @@ No scripts, no external loads, no secret values, no names of anyone outside the 
 <header class="masthead">
 <p class="eyebrow">Thoth</p>
 <h1>Open work</h1>
-<p class="updated">Updated <time datetime="2026-11-16">16/11/2026</time></p>
+<p class="updated">Updated <time datetime="2026-12-08">08/12/2026</time></p>
 </header>
 
 <section class="operator" aria-labelledby="for-the-operator">
@@ -166,6 +166,11 @@ No scripts, no external loads, no secret values, no names of anyone outside the 
 
 <section class="threads" aria-labelledby="threads">
 <h2 id="threads">Threads</h2>
+
+<details class="thread" id="release-renovate">
+<summary><h3>Renovate and the next release</h3><span class="state">2026.12.0 is prepared; three dependency PRs need fresh green checks before release.</span></summary>
+<p class="next" data-id="renovate-release" data-track="#224 #225 #226">Check Renovate's requested retries, resolve and merge the PRs, then update the release notes, merge the release commit, tag and verify the published assets and updater.</p>
+</details>
 
 <details class="thread" id="holistic-review" open>
 <summary><h3>Holistic review: Thoth and Bragi as one cloth, with the factory</h3><span class="state">Verdict on #208 (15/11): Thoth refactor, Bragi carry on, factory converge. On Thoth main: the fixes, the structural clean-up, one settings write path, one shared database connection, and camelCase at the IPC boundary with a guard against overwriting a newer config, the factory's secrets writer, IPC spans and updater (#209), its window module (#212), the desktop stamp (#213) and SvelteKit 3 (#214), on factory v2026.11.57. Bragi's main has the secret store, spans, window module, one shared store and the stamp (#259, #261, #262). All three build the library as an rlib alone. Atlas's capped runners carry a CPU quota matched to their memory (yggdrasil#468), and all three split debug info out of linked test binaries (16/11): Thoth's test build passes under a 4 GB cap at 8 CPUs where it was OOM-killed at 6 GB, and main is green on atlas-3.</span></summary>
