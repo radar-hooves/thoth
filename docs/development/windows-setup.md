@@ -7,35 +7,20 @@ on the CPU offline once their model is downloaded.
 
 ## Build and package
 
-Use an x64 MSVC Rust toolchain, Node/pnpm, CMake, LLVM/libclang, and the Vulkan SDK
-(`VULKAN_SDK` set). After applying the factory's Windows stamp, pass Thoth's
-resource and feature config to the Windows release row. It selects
-`parakeet,vulkan`. Set these variables in the Windows row and disable the default
-features when invoking Tauri.
+The [release workflow](../../.github/workflows/release.yaml) cross-builds the
+x64 NSIS installer on Atlas in Thoth's Nix dev shell. The Windows row selects
+`parakeet,vulkan` through `src-tauri/windows-release.conf.json` and disables the
+default features. It stages the Vulkan import library and its Linux-host link
+alias from the flake, then creates the `PathCch.lib` case alias in a job-local
+directory.
 
-```powershell
-$env:CMAKE_POLICY_DEFAULT_CMP0091 = 'NEW'
-$env:CMAKE_MSVC_RUNTIME_LIBRARY = 'MultiThreaded'
-$env:SOURCE_DATE_EPOCH = git log -1 --format=%ct
-pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/windows-release.conf.json -- --no-default-features
-```
+The Windows row uses CMake's `MultiThreaded` runtime to match Sherpa's static
+`/MT` archive. `SOURCE_DATE_EPOCH` selects GGML's portable CPU baseline and makes
+its build timestamp reproducible.
 
-The CMake settings match Whisper's MSVC runtime to Sherpa's static `/MT`
-archive. `SOURCE_DATE_EPOCH` makes GGML build for a portable CPU baseline as
-well as making its build timestamp reproducible.
-
-Before bundling, the release pipeline must stage these x64 runtime files:
-
-| Source under `src-tauri/windows-runtime/` | Installed beside `thoth.exe` |
-| --- | --- |
-| `vulkan-1.dll` | `vulkan-1.dll` |
-| `Vulkan-Loader-LICENSE.txt` | `Vulkan-Loader-LICENSE.txt` |
-
-Use the [Khronos Vulkan Loader](https://github.com/KhronosGroup/Vulkan-Loader)
-from the pinned Vulkan SDK/runtime distribution, with its corresponding
-[license](https://github.com/KhronosGroup/Vulkan-Loader/blob/main/LICENSE.txt)
-and any accompanying notices. The loader is Apache-2.0 with more permissive
-exceptions. Stage it at build time. Thoth's release config requires both files.
+`scripts/fetch-windows-vulkan-runtime.sh` verifies LunarG's pinned x64 runtime
+archive and stages `vulkan-1.dll` and `VulkanRT-License.txt`. NSIS installs both
+beside `thoth.exe`.
 
 The app-local loader avoids a machine-wide Vulkan runtime installation and its
 elevation requirement. Khronos
@@ -56,7 +41,7 @@ registry.
 
 Plain `parakeet` selects `sherpa-onnx-sys` 2.0.1's
 `win-x64-static-MT-Release-lib` archive, including static ONNX Runtime. In the
-native release, inspect the imports of `thoth.exe` and `vulkan-1.dll` before
+release build, inspect the imports of `thoth.exe` and `vulkan-1.dll` before
 bundling. The app-local loader and Windows 11 system libraries, including the
 Universal CRT, cover the imports in the verified cross-build.
 

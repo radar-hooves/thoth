@@ -1,5 +1,5 @@
 {
-  description = "Private, offline voice transcription for macOS and Linux: press a key, speak, and the text lands at your cursor";
+  description = "Private, offline voice transcription for macOS, Linux and Windows: press a key, speak, and the text lands at your cursor";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -24,12 +24,40 @@
         pkg = builtins.fromJSON (builtins.readFile ./package.json);
         # The kit crates are git dependencies of one repository, so one hash
         # covers them all; `scripts/update-kit-hash.sh` sets it from Cargo.lock.
-        kitHash = "sha256-K1xGOkbhz2EV2BKrRAiFdwn1CFjg3Cfu8c2AdJlz3RI=";
+        kitHash = "sha256-a3+BILNNV/4PlRYbnpwBgjlKNwXiqZZZEZ62/wx6FEE=";
 
         # Rust toolchain with Tauri prerequisites
         rustToolchain = pkgs.rust-bin.stable.latest.default.override {
           extensions = [ "rust-src" "rust-analyzer" ];
+          targets = pkgs.lib.optionals pkgs.stdenv.isLinux [ "x86_64-pc-windows-msvc" ];
         };
+
+        # The pinned nixpkgs package cannot splat the current Windows 11 SDK.
+        windowsCargoXwin = (pkgs.cargo-xwin.override { inherit rustPlatform; }).overrideAttrs (finalAttrs: _: {
+          version = "0.23.1";
+          src = pkgs.fetchFromGitHub {
+            owner = "rust-cross";
+            repo = "cargo-xwin";
+            rev = "v${finalAttrs.version}";
+            hash = "sha256-JQYAYCCN/dWvX1oqFX/MjvtPuCA3k8WbHmmGBxG9ylA=";
+          };
+          cargoHash = "sha256-FRK4bCTPAPWGov8vEFr9XdqCNoeXeyFdyiWV5x+4WYY=";
+        });
+
+        # Windows import libraries for the Linux cross-build; no loader runs here.
+        windowsVulkanSdk = pkgs.runCommand "thoth-windows-vulkan-sdk" {
+          nativeBuildInputs = [ pkgs.llvmPackages.llvm ];
+        } ''
+          mkdir -p "$out/Lib"
+          ln -s ${pkgs.vulkan-headers}/include "$out/include"
+          echo EXPORTS > vulkan.def
+          grep -hoE 'VKAPI_CALL vk[A-Za-z0-9_]+' ${pkgs.vulkan-headers}/include/vulkan/*.h \
+            | cut -d ' ' -f 2 | sort -u >> vulkan.def
+          test "$(wc -l < vulkan.def)" -gt 1
+          llvm-dlltool -m i386:x86-64 -D vulkan-1.dll -d vulkan.def -l "$out/Lib/vulkan-1.lib"
+          # whisper-rs-sys 0.15.0 selects this name from its Linux build host.
+          cp "$out/Lib/vulkan-1.lib" "$out/Lib/vulkan.lib"
+        '';
 
         # Build the package with this newer toolchain too — nixpkgs' default rustc
         # (from the pinned nixpkgs) is too old for some deps (e.g. libsqlite3-sys
@@ -77,6 +105,14 @@
           libappindicator-gtk3
           librsvg
           alsa-lib
+          # Windows NSIS cross-build and archive extraction.
+          windowsCargoXwin
+          llvmPackages.clang-unwrapped
+          lld
+          llvm
+          nsis
+          ninja
+          unzip
           # whisper.cpp needs libclang for bindgen
           llvmPackages.libclang
           # X11 development libraries for x11rb (mouse tracking, display detection)
@@ -198,6 +234,7 @@
             (pkgs.lib.makeLibraryPath ([
               pkgs.libappindicator-gtk3
               pkgs.vulkan-loader
+              pkgs.xz # The Tauri CLI's Linux binding loads liblzma.so.5.
             ] ++ pkgs.lib.optionals gpuParakeet [
               cudaPackages.cuda_cudart
               cudaPackages.cuda_cccl
@@ -218,6 +255,9 @@
 
           # libclang for whisper.cpp bindgen
           LIBCLANG_PATH = pkgs.lib.makeLibraryPath [ pkgs.llvmPackages.libclang ];
+
+          # Only the Windows release row promotes this to VULKAN_SDK.
+          THOTH_WINDOWS_VULKAN_SDK = pkgs.lib.optionalString pkgs.stdenv.isLinux "${windowsVulkanSdk}";
 
           # CUDA environment variables for whisper.cpp
           CUDA_PATH = pkgs.lib.optionalString (gpuParakeet && pkgs.stdenv.isLinux) "${cudaPackages.cudatoolkit}";
@@ -387,7 +427,7 @@
           doCheck = false; # tests need audio hardware
 
           meta = with pkgs.lib; {
-            description = "Private, offline voice transcription for macOS and Linux: press a key, speak, and the text lands at your cursor";
+            inherit (pkg) description;
             homepage = "https://github.com/radar-hooves/thoth";
             license = licenses.mit;
             platforms = [ "x86_64-linux" ];

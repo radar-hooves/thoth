@@ -6,7 +6,7 @@
   "bundle": {
     "resources": {
       "windows-runtime/vulkan-1.dll": "vulkan-1.dll",
-      "windows-runtime/Vulkan-Loader-LICENSE.txt": "Vulkan-Loader-LICENSE.txt"
+      "windows-runtime/VulkanRT-License.txt": "VulkanRT-License.txt"
     }
   }
 }

@@ -8,7 +8,7 @@
 
 **Press a key. Speak. Text appears.**
 
-**[Download for macOS and Linux](https://github.com/radar-hooves/thoth/releases/latest)**
+**[Download for macOS, Linux and Windows](https://github.com/radar-hooves/thoth/releases/latest)**
 
 [![Tauri](https://img.shields.io/badge/Tauri-2.0-24C8D8?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
@@ -39,7 +39,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 **Local, private transcription**
 
 - Fastest on Apple Silicon: Parakeet on the Apple Neural Engine (CoreML), the recommended default
-- Or whisper.cpp with GPU acceleration (Metal on macOS; CUDA/ROCm/Vulkan on Linux)
+- Or whisper.cpp with GPU acceleration (Metal on macOS, CUDA/ROCm/Vulkan on Linux, Vulkan on Windows)
 - A cross-platform Parakeet (sherpa-onnx) engine as well
 - Nothing leaves your machine; no telemetry unless you set `OTEL_EXPORTER_OTLP_ENDPOINT`, and never the text; works offline; voice-activity detection trims the silence
 
@@ -137,6 +137,14 @@ xattr -dr com.apple.quarantine /Applications/Thoth.app
 > For GPU-accelerated transcription, install `libvulkan1` and your GPU's Vulkan
 > driver; without them Thoth falls back to CPU. See the
 > [Troubleshooting guide](docs/troubleshooting.md) for Wayland and permission notes.
+
+### Windows 11 x64
+
+1. Download the installer ending in `x64-setup.exe` from the [latest release](https://github.com/radar-hooves/thoth/releases/latest).
+2. Open the installer. If SmartScreen appears, select **More info**, then **Run anyway**.
+3. Follow the prompts to install for your user without administrator access.
+
+Whisper uses Vulkan when a supported GPU driver is available and otherwise runs on the CPU. To uninstall, go to **Settings → Apps → Installed apps**, find Thoth, and select **Uninstall**.
 
 Once it's running, the [Getting Started guide](docs/getting-started.md) walks you
 through downloading a model, granting permissions, and your first dictation.

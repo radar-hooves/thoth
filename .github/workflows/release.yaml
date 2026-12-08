@@ -71,11 +71,16 @@ jobs:
               --config '{"bundle":{"createUpdaterArtifacts":true}}'
               -- --no-default-features --features vulkan
             rustflags: ''
+          - platform: windows
+            runner: [self-hosted, atlas]
+            args: '--runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/windows-release.conf.json -- --no-default-features'
+            updaterArgs: --config '{"bundle":{"createUpdaterArtifacts":true}}'
+            rustflags: ''
 
     # by-exception (2026-07-03): Linux release builds need the Vulkan/Wayland
     # toolchain, which a self-hosted runner cannot provide.
     # macOS builds on the one machine holding the signing certificate (the `macos` label).
-    runs-on: ${{ matrix.platform == 'huginn' && fromJSON('["self-hosted", "macos"]') || matrix.platform }}
+    runs-on: ${{ matrix.runner || (matrix.platform == 'huginn' && fromJSON('["self-hosted", "macos"]') || matrix.platform) }}
 
     # Hard ceiling on the whole job — see the same note in ci.yaml. A release
     # bundles as well as compiles, so this is more generous than CI's 60.
@@ -103,7 +108,7 @@ jobs:
             || { echo "::error::tag $GITHUB_REF_NAME but src-tauri/tauri.conf.json version is $version: latest.json carries the config's version, so installed copies would never see this release"; exit 1; }
 
       - name: Install pnpm
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           # Reads the packageManager pin from package.json rather than
@@ -111,7 +116,7 @@ jobs:
           package_json_file: package.json
 
       - name: Setup Node.js
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         # pnpm must already be on PATH before this step: setup-node's
         # package-manager-cache auto-detection reads the packageManager
         # field above and shells out to the pnpm binary to resolve the
@@ -122,13 +127,13 @@ jobs:
           node-version: lts/*
 
       - name: Get pnpm store directory
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         shell: bash
         run: |
           echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
 
       - name: Setup pnpm cache
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ env.STORE_PATH }}
@@ -137,7 +142,7 @@ jobs:
             ${{ runner.os }}-pnpm-store-
 
       - name: Setup Rust
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
 
       # Shared with ci.yaml — see scripts/install-linux-ci-deps.sh for why the
@@ -150,14 +155,37 @@ jobs:
         run: ./scripts/install-linux-ci-deps.sh
 
       - name: Rust cache
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: './src-tauri -> target'
 
       - name: Install frontend dependencies
-        if: matrix.platform != 'huginn'
+        if: matrix.platform == 'ubuntu-22.04'
         run: pnpm install --frozen-lockfile
+
+      - name: Prepare Windows cross-build
+        if: matrix.platform == 'windows'
+        run: |
+          nix develop --command bash -eu <<'WINDOWS_BUILD'
+            pnpm install --frozen-lockfile
+            bash scripts/fetch-windows-vulkan-runtime.sh src-tauri/windows-runtime
+            export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/cargo-xwin}"
+            cargo xwin cache xwin --xwin-arch x86_64
+            pathcch="$XWIN_CACHE_DIR/xwin/sdk/lib/um/x86_64/pathcch.lib"
+            test -f "$pathcch"
+            windows_libs=$(mktemp -d "$RUNNER_TEMP/thoth-windows-libs.XXXXXX")
+            ln -s "$pathcch" "$windows_libs/PathCch.lib"
+            {
+              echo "XWIN_CACHE_DIR=$XWIN_CACHE_DIR"
+              echo "VULKAN_SDK=$THOTH_WINDOWS_VULKAN_SDK"
+              echo "CMAKE_LIBRARY_PATH=$THOTH_WINDOWS_VULKAN_SDK/Lib"
+              echo "LIB=$THOTH_WINDOWS_VULKAN_SDK/Lib;$windows_libs${LIB:+;$LIB}"
+              echo "CMAKE_POLICY_DEFAULT_CMP0091=NEW"
+              echo "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+              echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
+            } >> "$GITHUB_ENV"
+          WINDOWS_BUILD
 
       - name: Test macOS linkage gate
         if: matrix.platform == 'huginn'
@@ -180,13 +208,14 @@ jobs:
         with:
           # huginn: build with its Xcode toolchain, then verify the signed bundles
           # before this action packages or uploads anything.
-          tauriScript: 'bash scripts/tauri-release.sh'
+          tauriScript: ${{ matrix.platform == 'windows' && 'nix develop --command bash scripts/tauri-release.sh' || 'bash scripts/tauri-release.sh' }}
           tagName: v__VERSION__
           releaseName: 'Thoth v__VERSION__'
           releaseBody: 'See the assets below to download this version and install.'
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.updaterArgs || '' }} ${{ matrix.args }}
 
   publish:
     needs: build-and-release
@@ -195,7 +224,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Publish the verified draft once both platforms succeeded
+      - name: Publish the verified draft once every platform succeeded
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

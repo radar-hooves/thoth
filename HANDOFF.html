@@ -168,8 +168,8 @@ No scripts, no external loads, no secret values, no names of anyone outside the 
 <h2 id="threads">Threads</h2>
 
 <details class="thread" id="windows-release">
-<summary><h3>Windows installer</h3><span class="state">Thoth’s Windows code and installer configuration are ready for the factory’s Windows build leg.</span></summary>
-<p class="next" data-id="windows-release-build" data-track="radar-hooves/app-factory#208">Use the factory Windows release and runner to build the per-user NSIS installer. The <a href="docs/development/windows-setup.md">Windows build notes</a> specify the speech features and the app-local Vulkan loader.</p>
+<summary><h3>Windows installer</h3><span class="state">The per-user NSIS installer opened and uninstalled cleanly on Windows 11 in the Atlas cross-build probe on 9 December.</span></summary>
+<p class="next" data-id="windows-release-build" data-track="radar-hooves/app-factory#208">Check the first tagged release for an x64 setup executable and a Windows entry in the updater feed. Atlas builds the installer from the <a href="docs/development/windows-setup.md">Windows release configuration</a>.</p>
 <ul class="items">
 <li data-id="windows-release-acceptance" data-track="radar-hooves/app-factory#208">Exercise both shortcut types, microphone, paste and clipboard restore, tray, autostart, and both speech engines from the installed app. Check Whisper with and without a Vulkan driver.</li>
 </ul>

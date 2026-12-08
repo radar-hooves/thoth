@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Thoth for Windows 11 x64.** A per-user installer brings offline dictation, Vulkan-accelerated Whisper with CPU fallback, and Parakeet on CPU.
+
 ## [2026.12.0] - 2026-12-08
 
 ### Changed
