@@ -9,7 +9,7 @@
 //! - `dictionary` (dispatcher: list/add/update/delete/import/export)
 //! - `canonical`  (dispatcher: list/add/update/remove)
 //! - `setting`    (dispatcher: get/update)
-//! - `transcription` (dispatcher: list/get/stats)
+//! - `transcription` (dispatcher: list/get/stats/delete)
 //! - `transcribe_file` / `transcribe_status` (async file transcription)
 //! - `recording` (start/stop/toggle, mirroring the global hotkey)
 //! - `get_state`, `get_system`, `list_prompts`
@@ -110,9 +110,9 @@ pub struct SettingParams {
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct TranscriptionParams {
-    /// The operation: `list` (recent history), `get` (one by id), or `stats` (quality).
+    /// The operation: `list` (recent history), `get` (one by id), `stats` (quality), or `delete` (one by id).
     pub action: String,
-    /// For `get`: the transcription id.
+    /// For `get` and `delete`: the transcription id.
     #[serde(default)]
     pub id: Option<String>,
     /// For `list`: keep only records whose text contains this (case-insensitive),
@@ -461,7 +461,7 @@ impl ThothMcp {
     }
 
     #[tool(
-        description = "Read transcription history and quality. Action: list (most recent records, newest first: `limit` of them, default 100; `query` keeps only those whose text contains it), get (one by id), stats (counts, average duration, per-model throughput). get requires id. Returns: records (list), a record (get), or summary statistics (stats)."
+        description = "Read transcription history and quality. Action: list (most recent records, newest first: `limit` of them, default 100; `query` keeps only those whose text contains it), get (one by id), stats (counts, average duration, per-model throughput), delete (remove ONE record by id, exactly as the History page's delete does: the row goes and its audio file is deleted unless another record still uses it; permanent, no Trash). get and delete require id. Returns: records (list), a record (get), summary statistics (stats), or {deleted, id, audio} (delete; audio is \"deleted\", \"kept\" when shared, or \"none\")."
     )]
     async fn transcription(
         &self,
@@ -492,8 +492,24 @@ impl ThothMcp {
                 .map_err(|e| core_err(e.to_string()))?;
                 json_result(&records)
             }
+            "delete" => {
+                let id =
+                    p.id.ok_or_else(|| core_err("`id` required for delete".into()))?;
+                let record = crate::database::transcription::get_transcription_by_id(id.clone())
+                    .map_err(|e| core_err(e.to_string()))?
+                    .ok_or_else(|| core_err(format!("transcription {} not found", id)))?;
+                crate::database::transcription::delete_transcription_by_id(id.clone())
+                    .await
+                    .map_err(|e| core_err(e.to_string()))?;
+                let audio = match record.audio_path {
+                    None => "none",
+                    Some(ref p) if std::path::Path::new(p).exists() => "kept",
+                    Some(_) => "deleted",
+                };
+                json_result(&serde_json::json!({ "deleted": true, "id": id, "audio": audio }))
+            }
             other => Err(core_err(format!(
-                "unknown action '{}'; must be list | get | stats",
+                "unknown action '{}'; must be list | get | stats | delete",
                 other
             ))),
         }
@@ -608,12 +624,12 @@ impl ServerHandler for ThothMcp {
             .with_instructions(
                 "Use this server to read and control the locally-running Thoth voice-transcription \
                  app on this machine. Dispatchers: `dictionary` (list/add/update/delete/import/export), \
-                 `setting` (get/update), `transcription` (list/get/stats). Singletons: `transcribe_file` \
+                 `setting` (get/update), `transcription` (list/get/stats/delete). Singletons: `transcribe_file` \
                  + `transcribe_status` (transcribe a local audio file as a background job), \
                  `recording` (start/stop/toggle, mirroring the global hotkey), `get_state`, \
                  `get_system`, `list_prompts`. All operations \
                  mirror what the user can do in Thoth's GUI; genuinely destructive or system-level \
-                 operations (deleting history, quitting the app) remain unexposed. This controls only the \
+                 operations (clearing all history, quitting the app) remain unexposed. This controls only the \
                  local instance."
                     .to_string(),
             )
