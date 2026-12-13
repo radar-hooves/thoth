@@ -1,6 +1,6 @@
 {
 	"name": "thoth-tauri",
-	"version": "2026.12.1",
+	"version": "2026.12.2",
 	"private": true,
 	"description": "Private, offline voice transcription for macOS, Linux and Windows: press a key, speak, and the text lands at your cursor",
 	"type": "module",
