@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Short dictionary terms and aliases match.** A registered alias under four bytes ("nyx" for "Nix") now matches exactly and takes the term's capitalisation; the length guard applies only to fuzzy snapping.
+
 ## [2026.12.1] - 2026-12-09
 
 ### Added

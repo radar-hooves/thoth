@@ -535,8 +535,9 @@ fn snap_with_terms(terms: &[CanonicalTerm], text: &str) -> String {
                 let candidate = candidate_words.join(" ");
                 let cand_lc = candidate.to_lowercase();
 
-                // Length guard: skip very short candidates.
-                if cand_lc.len() < 4 {
+                // Length guard: it stops fuzzy snapping on short words; a
+                // registered term or alias matches exactly at any length.
+                if !exact_pass && cand_lc.len() < 4 {
                     continue;
                 }
 
@@ -653,9 +654,6 @@ fn exact_term_at(
             })
             .collect();
         let candidate = words.join(" ");
-        if candidate.to_lowercase().len() < 4 {
-            continue;
-        }
         let found = terms
             .iter()
             .find(|ct| window_compatible(ct, window_size) && matches_exact(&candidate, ct));
@@ -1553,9 +1551,9 @@ mod tests {
 
     #[test]
     fn test_length_guard_skips_short_candidates() {
-        // 3-char word "tic" should not attempt matching (len < 4 guard).
+        // 3-char word "tic" must not fuzzy-snap to "tick" (len < 4 guard).
         let terms = vec![CanonicalTerm {
-            term: "tic".to_string(), // 3 chars
+            term: "tick".to_string(),
             aliases: vec![],
             policy: SnapPolicy::Phonetic,
             max_words: 1,
@@ -1564,6 +1562,21 @@ mod tests {
         let text = "a tic here";
         let result = run_with_registry(terms, text);
         assert_eq!(result, text);
+    }
+
+    #[test]
+    fn test_short_alias_matches_exactly_with_term_capitalisation() {
+        let terms = vec![CanonicalTerm {
+            term: "Nix".to_string(),
+            aliases: vec!["nyx".to_string()],
+            policy: SnapPolicy::AliasOnly,
+            max_words: 1,
+            threshold: None,
+        }];
+        assert_eq!(
+            run_with_registry(terms, "the Nix configuration, NYX, and capital NYX"),
+            "the Nix configuration, Nix, and capital Nix"
+        );
     }
 
     // -------------------------------------------------------------------------
