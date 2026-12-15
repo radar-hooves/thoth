@@ -65,12 +65,9 @@
 
   /** Filter options type matching Rust FilterOptions */
   interface FilterOptions {
-    remove_fillers: boolean;
     normalise_whitespace: boolean;
     cleanup_punctuation: boolean;
     sentence_case: boolean;
-    australian_spelling: boolean;
-    spoken_numbers_to_digits: boolean;
     voice_formatting_commands: boolean;
   }
 
@@ -191,9 +188,6 @@
   }
 
   async function handleFilterChange(options: FilterOptions) {
-    configStore.updateTranscription('removeFillers', options.remove_fillers);
-    configStore.updateTranscription('australianSpelling', options.australian_spelling);
-    configStore.updateTranscription('spokenNumbersToDigits', options.spoken_numbers_to_digits);
     configStore.updateTranscription('normaliseWhitespace', options.normalise_whitespace);
     configStore.updateTranscription('cleanupPunctuation', options.cleanup_punctuation);
     configStore.updateTranscription('sentenceCase', options.sentence_case);
@@ -966,12 +960,9 @@
             <div class="flex flex-col gap-2">
               <FilterSettings
                 initialOptions={{
-                  remove_fillers: configStore.transcription.removeFillers,
                   normalise_whitespace: configStore.transcription.normaliseWhitespace,
                   cleanup_punctuation: configStore.transcription.cleanupPunctuation,
                   sentence_case: configStore.transcription.sentenceCase,
-                  australian_spelling: configStore.transcription.australianSpelling,
-                  spoken_numbers_to_digits: configStore.transcription.spokenNumbersToDigits,
                   voice_formatting_commands: configStore.transcription.voiceFormattingCommands,
                 }}
                 onchange={handleFilterChange}

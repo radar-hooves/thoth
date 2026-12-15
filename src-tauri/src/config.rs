@@ -250,19 +250,6 @@ pub struct TranscriptionConfig {
     /// hence the choice rather than a plain boolean.
     #[serde(default)]
     pub auto_submit: AutoSubmit,
-    /// Whether to remove hesitation sounds (um, uh, er, ah) from transcription
-    #[serde(default = "default_true")]
-    pub remove_fillers: bool,
-    /// Whether to convert US spellings to Australian/British equivalents.
-    /// Defaults on — the operator dictates Australian English.
-    #[serde(default = "default_true")]
-    pub australian_spelling: bool,
-    /// Whether to convert spoken number words to digits.
-    /// Defaults OFF: rule-based ITN is inherently ambiguous (lone "one" as a
-    /// pronoun, counting sequences vs sums), so it stays opt-in for when the
-    /// user is dictating numeric content rather than prose.
-    #[serde(default)]
-    pub spoken_numbers_to_digits: bool,
     /// Whether to collapse runs of whitespace and trim leading/trailing spaces
     #[serde(default = "default_true")]
     pub normalise_whitespace: bool,
@@ -317,9 +304,6 @@ impl Default for TranscriptionConfig {
             add_leading_space: false,
             append_trailing_space: false,
             auto_submit: AutoSubmit::Off,
-            remove_fillers: true,
-            australian_spelling: true,
-            spoken_numbers_to_digits: false,
             normalise_whitespace: true,
             cleanup_punctuation: true,
             sentence_case: false,
@@ -1221,12 +1205,9 @@ mod tests {
 
         let defaults = TranscriptionConfig::default();
         let filter_fields = [
-            ("removeFillers", defaults.remove_fillers),
             ("normaliseWhitespace", defaults.normalise_whitespace),
             ("cleanupPunctuation", defaults.cleanup_punctuation),
             ("sentenceCase", defaults.sentence_case),
-            ("australianSpelling", defaults.australian_spelling),
-            ("spokenNumbersToDigits", defaults.spoken_numbers_to_digits),
             (
                 "voiceFormattingCommands",
                 defaults.voice_formatting_commands,
@@ -1456,9 +1437,6 @@ mod tests {
                 add_leading_space: true,
                 append_trailing_space: false,
                 auto_submit: AutoSubmit::Off,
-                remove_fillers: false,
-                australian_spelling: false,
-                spoken_numbers_to_digits: false,
                 normalise_whitespace: true,
                 cleanup_punctuation: true,
                 sentence_case: false,
@@ -1980,9 +1958,6 @@ mod tests {
                 add_leading_space: true,
                 append_trailing_space: true,
                 auto_submit: AutoSubmit::CmdEnter,
-                remove_fillers: false,
-                australian_spelling: false,
-                spoken_numbers_to_digits: true,
                 normalise_whitespace: false,
                 cleanup_punctuation: false,
                 sentence_case: true,

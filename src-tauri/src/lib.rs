@@ -339,8 +339,6 @@ pub fn run() {
                     auto_copy = cfg.transcription.auto_copy,
                     enhancement_enabled = cfg.enhancement.enabled,
                     enhancement_backend = %cfg.enhancement.backend,
-                    remove_fillers = cfg.transcription.remove_fillers,
-                    australian_spelling = cfg.transcription.australian_spelling,
                     api_enabled = cfg.integrations.api_enabled,
                     mcp_enabled = cfg.integrations.mcp_enabled,
                     publish_enabled = cfg.publish.enabled,

@@ -1,0 +1,6 @@
+{
+  "skip_paths": ["src-tauri/data/dictation-itn/vectors.tsv"],
+  "_skip_reasons": {
+    "src-tauri/data/dictation-itn/vectors.tsv": "Rootstock's grammar test vectors, vendored byte for byte. The phone numbers are sequential synthetic digits, not a person's."
+  }
+}

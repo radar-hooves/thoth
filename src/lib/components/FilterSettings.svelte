@@ -15,12 +15,9 @@
 
   /** Filter options matching the Rust FilterOptions struct */
   interface FilterOptions {
-    remove_fillers: boolean;
     normalise_whitespace: boolean;
     cleanup_punctuation: boolean;
     sentence_case: boolean;
-    australian_spelling: boolean;
-    spoken_numbers_to_digits: boolean;
     voice_formatting_commands: boolean;
   }
 
@@ -51,12 +48,9 @@
     try {
       const defaults = await configStore.loadDefaults();
       defaultOptions = {
-        remove_fillers: defaults.transcription.removeFillers,
         normalise_whitespace: defaults.transcription.normaliseWhitespace,
         cleanup_punctuation: defaults.transcription.cleanupPunctuation,
         sentence_case: defaults.transcription.sentenceCase,
-        australian_spelling: defaults.transcription.australianSpelling,
-        spoken_numbers_to_digits: defaults.transcription.spokenNumbersToDigits,
         voice_formatting_commands: defaults.transcription.voiceFormattingCommands,
       };
     } catch (e) {
@@ -132,11 +126,6 @@
   /** Filter option definitions for rendering */
   const filterDefinitions = [
     {
-      key: 'remove_fillers' as const,
-      label: 'Remove filler sounds',
-      description: 'Removes hesitation sounds: um, uh, er, ah',
-    },
-    {
       key: 'normalise_whitespace' as const,
       label: 'Normalise whitespace',
       description: 'Collapses multiple spaces and trims leading/trailing whitespace',
@@ -150,17 +139,6 @@
       key: 'sentence_case' as const,
       label: 'Apply sentence case',
       description: 'Capitalises the first letter of each sentence',
-    },
-    {
-      key: 'australian_spelling' as const,
-      label: 'Australian spelling',
-      description:
-        'Converts US spellings to Australian/British equivalents (color→colour, organize→organise)',
-    },
-    {
-      key: 'spoken_numbers_to_digits' as const,
-      label: 'Convert spoken numbers to digits',
-      description: 'Converts number words to digits (twenty three→23, one hundred→100)',
     },
     {
       key: 'voice_formatting_commands' as const,

@@ -83,7 +83,8 @@ The backend is organised into focused modules in `src-tauri/src/`:
 | `parakeet.rs` | Sherpa-ONNX with Parakeet models (fallback)                   |
 | `manifest.rs` | Model manifest fetching and management                        |
 | `download.rs` | Model download with progress tracking                         |
-| `filter.rs`   | Output filtering (filler words, formatting)                   |
+| `filter.rs`   | Output filtering (whitespace, punctuation, voice commands)    |
+| `itn.rs`      | Dictation cleanup grammar (numbers, fillers, AU spelling)     |
 
 ### AI Enhancement (`enhancement/`)
 
@@ -238,7 +239,7 @@ await listen<PipelineState>('pipeline-state', (event) => {
 1. **Trigger**: Global hotkey activates recording
 2. **Recording**: cpal captures audio to 16kHz mono WAV file
 3. **Transcription**: whisper.cpp (Metal GPU) or Sherpa-ONNX converts speech to text
-4. **Filtering**: Dictionary replacements applied, filler words removed
+4. **Filtering**: Dictionary replacements applied, dictation cleanup grammar run
 5. **Enhancement**: Optional AI enhancement via local Ollama
 6. **Output**: Text copied to clipboard and/or pasted at cursor
 7. **History**: Transcription saved to SQLite database

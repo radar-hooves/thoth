@@ -71,9 +71,9 @@ Behind the scenes Thoth inserts the text either by simulating typing or by a qui
 
 The basics work now. These extras are worth a look when you are ready.
 
-### Australian spelling and output filters
+### Dictation cleanup and output filters
 
-Thoth can tidy up its output automatically: convert US spellings to Australian/British ones (for example "-or" endings become "-our", and "-ize" verbs become "-ise"), strip filler words like "um", normalise spacing and punctuation, apply sentence case, and turn spoken numbers into digits. Find these toggles under **Settings > Transcribe**, in the **Output Filtering** section. Turn on only the ones you want; they apply to every transcription.
+Thoth tidies every transcription with one cleanup stage, with no setting to turn on: numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. The same stage runs in the Rootstock keyboard. Spacing, punctuation, sentence case and voice formatting commands remain toggles under **Settings > Transcribe**, in the **Output Filtering** section.
 
 ### Personal dictionary
 

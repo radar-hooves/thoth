@@ -55,12 +55,6 @@ pub struct PipelineConfig {
     pub apply_dictionary: bool,
     /// Whether to apply output filtering (formatting, whitespace)
     pub apply_filtering: bool,
-    /// Whether to remove hesitation sounds (um, uh, er, ah)
-    pub remove_fillers: bool,
-    /// Whether to convert US spellings to Australian/British equivalents
-    pub australian_spelling: bool,
-    /// Whether to convert spoken number words to digits
-    pub spoken_numbers_to_digits: bool,
     /// Whether to collapse runs of whitespace and trim leading/trailing spaces
     pub normalise_whitespace: bool,
     /// Whether to fix spacing around punctuation marks
@@ -113,9 +107,6 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
     Ok(PipelineConfig {
         apply_dictionary: true,
         apply_filtering: true,
-        remove_fillers: t.remove_fillers,
-        australian_spelling: t.australian_spelling,
-        spoken_numbers_to_digits: t.spoken_numbers_to_digits,
         normalise_whitespace: t.normalise_whitespace,
         cleanup_punctuation: t.cleanup_punctuation,
         sentence_case: t.sentence_case,
@@ -693,9 +684,6 @@ pub(crate) fn apply_text_post_processing(
     let apply_dictionary = config.apply_dictionary;
     let filter_opts = if apply_filtering {
         Some(transcription::FilterOptions {
-            remove_fillers: config.remove_fillers,
-            australian_spelling: config.australian_spelling,
-            spoken_numbers_to_digits: config.spoken_numbers_to_digits,
             normalise_whitespace: config.normalise_whitespace,
             cleanup_punctuation: config.cleanup_punctuation,
             sentence_case: config.sentence_case,
@@ -1639,9 +1627,6 @@ mod tests {
         PipelineConfig {
             apply_dictionary: false,
             apply_filtering: false,
-            remove_fillers: false,
-            australian_spelling: false,
-            spoken_numbers_to_digits: false,
             normalise_whitespace: false,
             cleanup_punctuation: false,
             sentence_case: false,
@@ -1681,7 +1666,6 @@ mod tests {
     fn post_processing_applies_filters_when_filtering_is_enabled() {
         let config = PipelineConfig {
             apply_filtering: true,
-            remove_fillers: true,
             ..bare_config()
         };
 
@@ -1698,7 +1682,6 @@ mod tests {
     fn post_processing_applies_australian_spelling_when_enabled() {
         let config = PipelineConfig {
             apply_filtering: true,
-            australian_spelling: true,
             ..bare_config()
         };
 

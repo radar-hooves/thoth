@@ -33,11 +33,8 @@ export interface TranscriptionConfig {
   /** Key combination sent after a successful insertion */
   autoSubmit: AutoSubmit;
   /** Whether to remove hesitation sounds (um, uh, er, ah) from transcription */
-  removeFillers: boolean;
   /** Whether to convert US spellings to Australian/British equivalents */
-  australianSpelling: boolean;
   /** Whether to convert spoken number words to digits */
-  spokenNumbersToDigits: boolean;
   /** Whether to collapse runs of whitespace and trim leading/trailing spaces */
   normaliseWhitespace: boolean;
   /** Whether to fix spacing around punctuation marks */
@@ -264,9 +261,6 @@ function getDefaultConfig(): Config {
       addLeadingSpace: false,
       appendTrailingSpace: false,
       autoSubmit: 'off',
-      removeFillers: true,
-      australianSpelling: true,
-      spokenNumbersToDigits: false,
       normaliseWhitespace: true,
       cleanupPunctuation: true,
       sentenceCase: false,

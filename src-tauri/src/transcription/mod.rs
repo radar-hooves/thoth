@@ -3,7 +3,6 @@
 //! Primary: whisper.cpp with Metal GPU acceleration (fastest)
 //! Fallback: Sherpa-ONNX with Parakeet models (cross-platform)
 
-mod au_spelling_map;
 pub mod bias;
 pub mod download;
 pub mod filter;
@@ -11,6 +10,7 @@ pub mod filter;
 pub mod fluidaudio;
 pub mod gate;
 pub mod ggml_header;
+pub mod itn;
 pub mod manifest;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
