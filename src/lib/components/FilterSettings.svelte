@@ -19,6 +19,7 @@
     cleanup_punctuation: boolean;
     sentence_case: boolean;
     voice_formatting_commands: boolean;
+    dictation_cleanup: boolean;
   }
 
   interface Props {
@@ -52,6 +53,7 @@
         cleanup_punctuation: defaults.transcription.cleanupPunctuation,
         sentence_case: defaults.transcription.sentenceCase,
         voice_formatting_commands: defaults.transcription.voiceFormattingCommands,
+        dictation_cleanup: defaults.transcription.dictationCleanup,
       };
     } catch (e) {
       // Without defaults there is nothing to reset to, so the reset button
@@ -125,6 +127,12 @@
 
   /** Filter option definitions for rendering */
   const filterDefinitions = [
+    {
+      key: 'dictation_cleanup' as const,
+      label: 'Dictation cleanup',
+      description:
+        'Writes numbers, times, money and units as figures, drops filler sounds, and uses Australian spelling',
+    },
     {
       key: 'normalise_whitespace' as const,
       label: 'Normalise whitespace',

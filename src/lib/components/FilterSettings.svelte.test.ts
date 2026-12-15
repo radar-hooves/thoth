@@ -16,6 +16,7 @@ interface FilterOptions {
   cleanup_punctuation: boolean;
   sentence_case: boolean;
   voice_formatting_commands: boolean;
+  dictation_cleanup: boolean;
 }
 
 /** The filter defaults the mocked backend serves: Rust's own. */
@@ -24,6 +25,7 @@ const FILTER_DEFAULTS: FilterOptions = {
   cleanup_punctuation: true,
   sentence_case: false,
   voice_formatting_commands: true,
+  dictation_cleanup: true,
 };
 
 /** The raw config `get_default_config` returns, as the webview receives it, camelCase. */
@@ -41,6 +43,7 @@ function rawDefaultConfig() {
       cleanupPunctuation: true,
       sentenceCase: false,
       voiceFormattingCommands: true,
+      dictationCleanup: true,
       vocabularyBias: true,
       typingTool: 'auto',
       modelIdleUnloadSecs: null,
@@ -100,5 +103,35 @@ describe('FilterSettings reset to defaults', () => {
     expect(
       screen.queryByRole('button', { name: 'Reset to defaults' })
     ).not.toBeInTheDocument();
+  });
+
+  it('reports Dictation cleanup as false after the switch is clicked', async () => {
+    const onchange = vi.fn();
+    render(FilterSettings, {
+      props: { initialOptions: { ...FILTER_DEFAULTS }, onchange },
+    });
+
+    await screen.findByText('preview text');
+    const row = screen.getByText('Dictation cleanup').closest('div')!.parentElement!;
+    const toggle = row.querySelector('[role="switch"]') as HTMLElement;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    await fireEvent.click(toggle);
+
+    expect(onchange).toHaveBeenCalledWith({ ...FILTER_DEFAULTS, dictation_cleanup: false });
+  });
+
+  it('renders Dictation cleanup off when the config has it off', async () => {
+    render(FilterSettings, {
+      props: {
+        initialOptions: { ...FILTER_DEFAULTS, dictation_cleanup: false },
+        onchange: vi.fn(),
+      },
+    });
+
+    await screen.findByText('preview text');
+    const row = screen.getByText('Dictation cleanup').closest('div')!.parentElement!;
+    const toggle = row.querySelector('[role="switch"]') as HTMLElement;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 });

@@ -43,6 +43,8 @@ export interface TranscriptionConfig {
   sentenceCase: boolean;
   /** Whether to convert spoken formatting commands ("new paragraph" / "new line") into line breaks */
   voiceFormattingCommands: boolean;
+  /** Whether the dictation cleanup stage runs (numbers, times, money, units, fillers, spelling) */
+  dictationCleanup: boolean;
   /** Whether to feed dictionary and canonical terms to the decoder as an initial prompt */
   vocabularyBias: boolean;
   /** Which Linux tool types the text; 'auto' orders them by the session */
@@ -265,6 +267,7 @@ function getDefaultConfig(): Config {
       cleanupPunctuation: true,
       sentenceCase: false,
       voiceFormattingCommands: true,
+      dictationCleanup: true,
       vocabularyBias: true,
       typingTool: 'auto',
       modelIdleUnloadSecs: null,

@@ -28,6 +28,14 @@ pub struct FilterOptions {
     /// convention used by macOS Dictation, Dragon and Talon.
     #[serde(default = "default_voice_formatting_commands")]
     pub voice_formatting_commands: bool,
+    /// The dictation cleanup stage (numbers, times, money, units, fillers,
+    /// Australian spelling). On by default; off skips the stage entirely.
+    #[serde(default = "default_dictation_cleanup")]
+    pub dictation_cleanup: bool,
+}
+
+fn default_dictation_cleanup() -> bool {
+    true
 }
 
 fn default_apply_dictionary() -> bool {
@@ -46,6 +54,7 @@ impl Default for FilterOptions {
             sentence_case: false,
             apply_dictionary: true,
             voice_formatting_commands: true,
+            dictation_cleanup: true,
         }
     }
 }
@@ -133,7 +142,9 @@ impl OutputFilter {
         // The one cleanup stage: numbers, times, money, units, fillers and
         // Australian spelling. It runs before the punctuation and whitespace
         // passes, which tidy whatever it leaves.
-        result = itn::clean(&result);
+        if self.options.dictation_cleanup {
+            result = itn::clean(&result);
+        }
 
         if self.options.cleanup_punctuation {
             result = cleanup_punctuation(&result);
@@ -512,6 +523,7 @@ mod tests {
             sentence_case: true,
             apply_dictionary: false, // Disable for test isolation
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
 
         let input = "um, I was like  thinking...what do you think ??";
@@ -531,6 +543,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
 
         let input = "hello world...";
@@ -538,6 +551,25 @@ mod tests {
 
         // Should not modify the text
         assert_eq!(result, "hello world...");
+    }
+
+    #[test]
+    fn test_dictation_cleanup_off_skips_the_stage() {
+        let on = FilterOptions {
+            apply_dictionary: false,
+            ..FilterOptions::default()
+        };
+        let off = FilterOptions {
+            dictation_cleanup: false,
+            ..on.clone()
+        };
+        let input = "um the color is twenty three";
+
+        let cleaned = OutputFilter::new(on).filter(input);
+        let untouched = OutputFilter::new(off).filter(input);
+
+        assert_ne!(cleaned, untouched);
+        assert_eq!(untouched, input);
     }
 
     #[test]
@@ -559,6 +591,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
 
         assert_eq!(
@@ -575,6 +608,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
 
         let input = "  hello   world  ";
@@ -589,6 +623,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
         assert_eq!(filter.filter(""), "");
     }
@@ -673,6 +708,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: true,
+            dictation_cleanup: true,
         });
         assert_eq!(
             filter.filter("First thought. New paragraph. Second thought."),
@@ -688,6 +724,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
         assert_eq!(
             filter.filter("First thought. New paragraph. Second thought."),
@@ -703,6 +740,7 @@ mod tests {
             sentence_case: true,
             apply_dictionary: false, // Disable for test isolation
             voice_formatting_commands: false,
+            dictation_cleanup: true,
         });
 
         let input = "um so like I was thinking you know about the project...and uh I think we should like move forward with it what do you think ??";
@@ -727,6 +765,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: true,
+            dictation_cleanup: true,
         });
 
         assert_eq!(

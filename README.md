@@ -63,7 +63,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 - Register a name once and its mishearings snap to it (phonetic + spelling), with per-term safety so everyday words are left alone
 - Australian/British spelling from the VARCON database, false-friend safe
 - Optional spoken-number conversion ("twenty three" to 23)
-- Dictation cleanup: spoken numbers, times, money and units written out, fillers dropped, whitespace and punctuation tidied
+- Dictation cleanup, on by default with one switch: spoken numbers, times, money and units written out, fillers dropped, Australian spelling; whitespace and punctuation tidied
 
 </td>
 <td width="50%">

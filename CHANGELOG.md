@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- **One dictation cleanup stage.** Numbers, times, dates, money, units and phone numbers are written the Australian way, fillers and the recogniser's trailing artefacts are dropped, and US spelling becomes Australian, by the same grammar the Rootstock keyboard runs (pinned in `src-tauri/data/dictation-itn/PIN`). It adds 1 to 16 ms for 36 to 341 words and runs before the text reaches the cursor. The Remove filler sounds, Australian spelling and Convert spoken numbers settings are gone: the stage is always on.
+- **One dictation cleanup stage.** Numbers, times, dates, money, units and phone numbers are written the Australian way, fillers and the recogniser's trailing artefacts are dropped, and US spelling becomes Australian, by the same grammar the Rootstock keyboard runs (pinned in `src-tauri/data/dictation-itn/PIN`). It adds 1 to 16 ms for 36 to 341 words and runs before the text reaches the cursor. The Remove filler sounds, Australian spelling and Convert spoken numbers settings are gone, replaced by one **Dictation cleanup** switch: on by default, one switch for the whole stage.
 
 ## [2026.12.2] - 2026-12-13
 

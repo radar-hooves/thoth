@@ -73,7 +73,7 @@ The basics work now. These extras are worth a look when you are ready.
 
 ### Dictation cleanup and output filters
 
-Thoth tidies every transcription with one cleanup stage, with no setting to turn on: numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. The same stage runs in the Rootstock keyboard. Spacing, punctuation, sentence case and voice formatting commands remain toggles under **Settings > Transcribe**, in the **Output Filtering** section.
+Thoth tidies every transcription with one cleanup stage, on by default (**Dictation cleanup** under **Settings > Transcribe**, in the **Output Filtering** section, switches the whole stage off): numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. The same stage runs in the Rootstock keyboard. Spacing, punctuation, sentence case and voice formatting commands remain toggles in the same section.
 
 ### Personal dictionary
 

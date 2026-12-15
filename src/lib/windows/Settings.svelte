@@ -69,6 +69,7 @@
     cleanup_punctuation: boolean;
     sentence_case: boolean;
     voice_formatting_commands: boolean;
+    dictation_cleanup: boolean;
   }
 
   /** Available settings panes matching Swift app */
@@ -192,6 +193,7 @@
     configStore.updateTranscription('cleanupPunctuation', options.cleanup_punctuation);
     configStore.updateTranscription('sentenceCase', options.sentence_case);
     configStore.updateTranscription('voiceFormattingCommands', options.voice_formatting_commands);
+    configStore.updateTranscription('dictationCleanup', options.dictation_cleanup);
     await configStore.save();
   }
 
@@ -964,6 +966,7 @@
                   cleanup_punctuation: configStore.transcription.cleanupPunctuation,
                   sentence_case: configStore.transcription.sentenceCase,
                   voice_formatting_commands: configStore.transcription.voiceFormattingCommands,
+                  dictation_cleanup: configStore.transcription.dictationCleanup,
                 }}
                 onchange={handleFilterChange}
                 onOpenDictionary={() => (activePane = 'dictionary')}

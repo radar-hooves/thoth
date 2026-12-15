@@ -264,6 +264,10 @@ pub struct TranscriptionConfig {
     /// macOS Dictation, Dragon and Talon.
     #[serde(default = "default_true")]
     pub voice_formatting_commands: bool,
+    /// Whether the dictation cleanup stage runs (numbers, times, money, units,
+    /// fillers, Australian spelling).
+    #[serde(default = "default_true")]
+    pub dictation_cleanup: bool,
     /// Feed the user's dictionary and canonical terms to the decoder as an
     /// initial prompt, so an uncommon name is recognised rather than corrected
     /// afterwards. Whisper-only; the escape hatch for a prompt that starts
@@ -308,6 +312,7 @@ impl Default for TranscriptionConfig {
             cleanup_punctuation: true,
             sentence_case: false,
             voice_formatting_commands: true,
+            dictation_cleanup: true,
             vocabulary_bias: true,
             typing_tool: TypingTool::default(),
             model_idle_unload_secs: None,
@@ -1041,6 +1046,17 @@ mod tests {
         assert!(!transcription.auto_copy);
         assert!(transcription.auto_paste);
         assert!(!transcription.add_leading_space);
+        assert!(transcription.dictation_cleanup);
+    }
+
+    #[test]
+    fn config_without_dictation_cleanup_reads_on_and_off_is_kept() {
+        let old: TranscriptionConfig = serde_json::from_str(r#"{"auto_copy": true}"#).unwrap();
+        assert!(old.dictation_cleanup);
+
+        let off: TranscriptionConfig =
+            serde_json::from_str(r#"{"dictation_cleanup": false}"#).unwrap();
+        assert!(!off.dictation_cleanup);
     }
 
     /// A config written before `transcription.language` was removed (#102) must
@@ -1208,6 +1224,7 @@ mod tests {
             ("normaliseWhitespace", defaults.normalise_whitespace),
             ("cleanupPunctuation", defaults.cleanup_punctuation),
             ("sentenceCase", defaults.sentence_case),
+            ("dictationCleanup", defaults.dictation_cleanup),
             (
                 "voiceFormattingCommands",
                 defaults.voice_formatting_commands,
@@ -1441,6 +1458,7 @@ mod tests {
                 cleanup_punctuation: true,
                 sentence_case: false,
                 voice_formatting_commands: true,
+                dictation_cleanup: true,
                 vocabulary_bias: false,
                 typing_tool: TypingTool::Ydotool,
                 model_idle_unload_secs: Some(900),
@@ -1962,6 +1980,7 @@ mod tests {
                 cleanup_punctuation: false,
                 sentence_case: true,
                 voice_formatting_commands: false,
+                dictation_cleanup: false,
                 vocabulary_bias: false,
                 typing_tool: TypingTool::Dotool,
                 model_idle_unload_secs: Some(120),

@@ -64,6 +64,8 @@ pub struct PipelineConfig {
     /// Whether to convert spoken formatting commands ("new paragraph" / "new
     /// line") into line breaks
     pub voice_formatting_commands: bool,
+    /// Whether the dictation cleanup stage runs
+    pub dictation_cleanup: bool,
     /// Whether AI enhancement is enabled
     pub enhancement_enabled: bool,
     /// Ollama model for enhancement
@@ -111,6 +113,7 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
         cleanup_punctuation: t.cleanup_punctuation,
         sentence_case: t.sentence_case,
         voice_formatting_commands: t.voice_formatting_commands,
+        dictation_cleanup: t.dictation_cleanup,
         enhancement_enabled: e.enabled,
         enhancement_model: e.model.clone(),
         enhancement_prompt,
@@ -688,6 +691,7 @@ pub(crate) fn apply_text_post_processing(
             cleanup_punctuation: config.cleanup_punctuation,
             sentence_case: config.sentence_case,
             voice_formatting_commands: config.voice_formatting_commands,
+            dictation_cleanup: config.dictation_cleanup,
             // The dictionary is applied separately below, gated by
             // config.apply_dictionary. Disable it inside the filter so it
             // runs exactly once and honours the user's dictionary setting
@@ -1631,6 +1635,7 @@ mod tests {
             cleanup_punctuation: false,
             sentence_case: false,
             voice_formatting_commands: false,
+            dictation_cleanup: false,
             enhancement_enabled: false,
             enhancement_model: String::new(),
             enhancement_prompt: String::new(),
@@ -1666,6 +1671,7 @@ mod tests {
     fn post_processing_applies_filters_when_filtering_is_enabled() {
         let config = PipelineConfig {
             apply_filtering: true,
+            dictation_cleanup: true,
             ..bare_config()
         };
 
@@ -1682,6 +1688,7 @@ mod tests {
     fn post_processing_applies_australian_spelling_when_enabled() {
         let config = PipelineConfig {
             apply_filtering: true,
+            dictation_cleanup: true,
             ..bare_config()
         };
 
@@ -1692,6 +1699,21 @@ mod tests {
             out.contains("colour") && out.contains("organisation"),
             "Australian spelling is a filter stage and must run: {out:?}"
         );
+    }
+
+    #[test]
+    fn post_processing_skips_dictation_cleanup_when_off() {
+        let config = PipelineConfig {
+            apply_filtering: true,
+            dictation_cleanup: false,
+            ..bare_config()
+        };
+        let input = "um the color is twenty three";
+
+        let out = apply_text_post_processing(input.to_string(), &config)
+            .expect("post-processing must not fail");
+
+        assert_eq!(out, input, "the cleanup stage is off, so it must not run");
     }
 
     #[test]
