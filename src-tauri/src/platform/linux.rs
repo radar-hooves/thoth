@@ -186,12 +186,11 @@ fn detect_amd_via_rocm_smi() -> Option<GpuInfo> {
                     name = line.trim().to_string();
                 }
                 // VRAM is reported in KB, convert to MB
-                if line.contains("VRAM Total") || line.contains("Total Memory") {
-                    if let Some(kb_str) = line.split_whitespace().last() {
-                        if let Ok(kb) = kb_str.parse::<u64>() {
-                            vram_mb = Some(kb / 1024);
-                        }
-                    }
+                if (line.contains("VRAM Total") || line.contains("Total Memory"))
+                    && let Some(kb_str) = line.split_whitespace().last()
+                    && let Ok(kb) = kb_str.parse::<u64>()
+                {
+                    vram_mb = Some(kb / 1024);
                 }
             }
 

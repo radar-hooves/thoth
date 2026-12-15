@@ -709,10 +709,10 @@ impl TextInsertService {
             }
         };
 
-        if let Some(mut stdin) = child.stdin.take() {
-            if stdin.write_all(text.as_bytes()).is_err() {
-                return false;
-            }
+        if let Some(mut stdin) = child.stdin.take()
+            && stdin.write_all(text.as_bytes()).is_err()
+        {
+            return false;
         }
 
         let ok = child.wait().map(|s| s.success()).unwrap_or(false);

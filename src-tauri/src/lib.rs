@@ -363,11 +363,11 @@ pub fn run() {
                 // With decorations off, the custom in-app close button (the
                 // WindowControls component) takes over.
                 #[cfg(target_os = "linux")]
-                if !cfg.general.window_decorations {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.set_decorations(false);
-                        tracing::info!("Window decorations disabled per config");
-                    }
+                if !cfg.general.window_decorations
+                    && let Some(window) = app.get_webview_window("main")
+                {
+                    let _ = window.set_decorations(false);
+                    tracing::info!("Window decorations disabled per config");
                 }
 
                 // Start the Local Control API if enabled in config. The API and
