@@ -1,4 +1,4 @@
-_commit: v2026.12.15
+_commit: v2026.12.33
 _src_path: gh:radar-hooves/app-factory
 bundle_identifier: com.poodle64.thoth
 dark_first: true
@@ -9,4 +9,3 @@ frontend_port: 1422
 project_name: thoth
 project_title: Thoth
 skeleton: desktop
-team_name: Thoth

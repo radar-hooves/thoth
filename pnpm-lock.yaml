@@ -45,9 +45,6 @@ importers:
       bits-ui:
         specifier: ^2.18.1
         version: 2.18.1(@internationalized/date@3.12.2)(@sveltejs/kit@3.1.1(@opentelemetry/api@1.9.1)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3)(vite@8.3.8(esbuild@0.27.3)(jiti@2.6.1)))(svelte@5.57.3)(typescript@6.0.3)(vite@8.3.8(esbuild@0.27.3)(jiti@2.6.1)))(svelte@5.57.3)
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
       mode-watcher:
         specifier: ^1.1.0
         version: 1.1.0(svelte@5.57.3)
@@ -57,9 +54,6 @@ importers:
       sveltekit-superforms:
         specifier: ^3.1.0
         version: 3.1.0(@sveltejs/kit@3.1.1(@opentelemetry/api@1.9.1)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3)(vite@8.3.8(esbuild@0.27.3)(jiti@2.6.1)))(svelte@5.57.3)(typescript@6.0.3)(vite@8.3.8(esbuild@0.27.3)(jiti@2.6.1)))(@types/json-schema@7.0.15)(svelte@5.57.3)(typescript@6.0.3)
-      tailwind-merge:
-        specifier: ^3.6.0
-        version: 3.6.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
