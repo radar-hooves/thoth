@@ -67,6 +67,6 @@ __pycache__/
 logs/
 *.log
 *.tmp
-docs/diagrams/*.aux
-docs/diagrams/*.log
-docs/diagrams/*.pdf
+docs/design/*.aux
+docs/design/*.log
+docs/design/*.pdf

@@ -24,15 +24,15 @@
     ".gitattributes": "56948d73f4cc6397495f0cc82465bb90a04e7defec97ea10ed770900d37d1071",
     ".github/actionlint.yaml": "cc542b10cce29dc3546f4d75a395c39b58efa6212d182a44dc1be620c272814b",
     ".github/workflows/change.yaml": "f823284a43a55577ff5afc126cf66712d448374b35397f87de17c4bd83567188",
-    ".gitignore": "defb5b3b7d4193ef777569a9d4ae57fe9227ce70ae9f61cea7de15d7bc8d6824",
+    ".gitignore": "1a7373c9fa0251c8522d4f26b1afe311096e07c1aeb376f849500f3a00f62772",
     ".npmrc": "93d7b61d9d1758fdd82288796ffff0cbf7da54b37525d7b00ff8d5adf7fca13e",
-    ".pre-commit-config.yaml": "750a71c29cd94fcb6bc84b73b20328d246d8c7353351177e7d681f1486f1e5d6",
+    ".pre-commit-config.yaml": "e021f18d2d0036c0d2523bfe0e83dc24f9718a9e95fbc374279430119cf903dc",
     ".vscode/extensions.json": "ee700d5d6cbe41ce9c2e6b3d4c0c047e23e8f956e39592994416cc01af317f14",
     "components.json": "8f4cb621a73e8c3596a5d94076eae3f5e7fae328ed87221400082fc4b98d9794",
     "renovate.json": "1b353a597256da092789a0f31dd33b545c609c31ee754846b77eaabbeeaf8801",
     "scripts/bump-version.sh": "082a82490b9293e7a00385e96f0c469642f2641294a7b68bc2af8a4a24e79e59",
     "scripts/cargo-codesign.sh": "7cfddf424824c94c75868d9df963674f58c3ab9b1da0832a60b8f300042e46b0",
-    "scripts/check-design-craft.mjs": "a56bf7dbd00e6740e88e82bee026fa01f193b2052ffc11261b757bea16961a3e",
+    "scripts/check-design-craft.mjs": "9bd0097d0265cf56abe71677f1f6768ab89da738aadfe523f08d6c30ed994451",
     "scripts/check-ui-drift.mjs": "910f5cc8b67de1a4915c0add5feaa6eb79fbe0356f6a43ac534936db4b486071",
     "scripts/publish-release.sh": "1ce91a6772ef5c3aa47dce0f120a675986361749745539cd2fc0610de6ee6ff9",
     "scripts/tauri-release.sh": "c49a9a965c7ec7dacf91c829f8d5285bd223636536ca32af7168791bbb4f8fa2",
@@ -49,7 +49,6 @@
     "src/routes/+layout.ts": "c0f598c761adf7f09306cae2e5f27563305f0fbdbe04f826f8b8d6961b531967",
     "src/test/setup.test.ts": "18d3fe71f4f76deb5b65f129c4a948089504a658c83b2437a598a7a4db842e03",
     "src/test/setup.ts": "0b90a2b8b4be75fa034b409c1a6bc338b6c4282e128476cf17c5888fb9d264b7",
-    "static/dark-seed.js": "b2c39eeb85792a64b6a3ac9d504f124457a2be778b8489babfc667a657c1b6e4",
     "stylelint.config.js": "30bbb0277ece9b25f38b1cd1dd87f2a177280cfd72250613e9f2bc28a5a4c986",
     "tsconfig.json": "abe31aa106b6662f93d079ab7ced1fc8040eedc2752e06a3dd4f3484d85cd65d",
     "vite.config.ts": "c642d4ed12790152f3fe9a05baa8b247700e34faf49d2c6daf83291f273c0ade",
@@ -57,7 +56,7 @@
   },
   "omitted": {},
   "template": {
-    "commit": "4f1053916fae84ea41940e5417fe419782f4ebee"
+    "commit": "16b7181825952fe287dc6dc2ae3af0f129b118c7"
   },
   "variants": {}
 }
