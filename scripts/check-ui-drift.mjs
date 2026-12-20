@@ -11,6 +11,9 @@
  *
  * `canonical-app-shape.md` makes this gate binding on every full-stack app.
  *
+ * A page in a `(bare)` route group draws no app shell by design, so rules 1 and 2
+ * leave it be; the layout gate expects no shell there either.
+ *
  * FOUR RULES:
  *   1. vendored-copy — a local component whose name matches one @poodle64/ui
  *      ships, and which does not delegate to it; or a `components/ui/`
@@ -86,6 +89,9 @@ function walk(dir, out = []) {
 	return out;
 }
 
+// A `(bare)` route group holds pages that draw no app shell by design (a record's own
+// workshop page): their components are the page's own, and the page names itself.
+const BARE_DIR = `${path.sep}(bare)${path.sep}`;
 const files = walk(SRC);
 const rel = (f) => path.relative(FRONTEND_ROOT, f);
 const findings = [];
@@ -131,7 +137,7 @@ for (const dir of vendoredPrimitives) {
 }
 
 for (const f of files.filter((f) => f.endsWith('.svelte'))) {
-	if (f.includes(UI_DIR)) continue;
+	if (f.includes(UI_DIR) || f.includes(BARE_DIR)) continue;
 	const name = path.basename(f, '.svelte');
 	if (!shipped.has(kebab(name))) continue;
 	const src = readFileSync(f, 'utf8');
@@ -156,7 +162,7 @@ for (const f of files.filter((f) => f.endsWith('.svelte'))) {
 const H1 = /<h1[\s>]/;
 const PAGE_HEADER = /<PageHeader[\s>/]/;
 
-for (const f of files.filter((f) => path.basename(f) === '+page.svelte')) {
+for (const f of files.filter((f) => path.basename(f) === '+page.svelte' && !f.includes(BARE_DIR))) {
 	const src = readFileSync(f, 'utf8');
 	const drawn = [src, ...childComponentFiles(src).map((c) => readFileSync(c, 'utf8'))];
 	if (drawn.some((s) => H1.test(s) || PAGE_HEADER.test(s))) {
