@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [2026.12.3] - 2026-12-21
+## [2026.12.4] - 2026-12-21
+
+### Fixed
+
+- **The Windows release builds again.** The Vulkan runtime it bundles is fetched from LunarG's current runtime, 1.4.370.0; the pinned 1.3.296.0 is no longer served.
 
 ### Changed
 
