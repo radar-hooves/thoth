@@ -11,9 +11,12 @@ pub mod fluidaudio;
 pub mod gate;
 pub mod ggml_header;
 pub mod itn;
+pub mod live;
 pub mod manifest;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
+#[cfg(feature = "parakeet")]
+pub mod streaming;
 pub mod tail;
 pub mod whisper;
 
@@ -39,6 +42,8 @@ pub enum TranscriptionBackend {
     Parakeet,
     /// FluidAudio with Apple Neural Engine via CoreML (fastest on Apple Silicon)
     FluidAudio,
+    /// Sherpa-ONNX streaming transducer (live dictation)
+    Streaming,
 }
 
 /// Unified transcription service that can use either backend
@@ -46,6 +51,8 @@ pub enum TranscriptionService {
     Whisper(whisper::WhisperTranscriptionService),
     #[cfg(feature = "parakeet")]
     Parakeet(parakeet::TranscriptionService),
+    #[cfg(feature = "parakeet")]
+    Streaming(streaming::TranscriptionService),
     #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
     FluidAudio(fluidaudio::TranscriptionService),
 }
@@ -64,6 +71,13 @@ impl TranscriptionService {
         Ok(Self::Parakeet(service))
     }
 
+    /// Create a new transcription service with the streaming backend
+    #[cfg(feature = "parakeet")]
+    pub fn new_streaming(model_dir: &std::path::Path) -> anyhow::Result<Self> {
+        let service = streaming::TranscriptionService::new(model_dir)?;
+        Ok(Self::Streaming(service))
+    }
+
     /// Create a new transcription service with the FluidAudio backend (Apple Neural Engine)
     #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
     pub fn new_fluidaudio() -> anyhow::Result<Self> {
@@ -77,6 +91,8 @@ impl TranscriptionService {
             Self::Whisper(service) => service.transcribe(audio_path),
             #[cfg(feature = "parakeet")]
             Self::Parakeet(service) => service.transcribe(audio_path),
+            #[cfg(feature = "parakeet")]
+            Self::Streaming(service) => service.transcribe(audio_path),
             #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
             Self::FluidAudio(service) => service.transcribe(audio_path),
         }
@@ -88,6 +104,8 @@ impl TranscriptionService {
             Self::Whisper(_) => TranscriptionBackend::Whisper,
             #[cfg(feature = "parakeet")]
             Self::Parakeet(_) => TranscriptionBackend::Parakeet,
+            #[cfg(feature = "parakeet")]
+            Self::Streaming(_) => TranscriptionBackend::Streaming,
             #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
             Self::FluidAudio(_) => TranscriptionBackend::FluidAudio,
         }
@@ -173,6 +191,44 @@ fn init_parakeet_transcription_unlocked(_model_dir: String) -> Result<(), Error>
         .into())
 }
 
+fn init_streaming_transcription_unlocked(_model_dir: String) -> Result<(), Error> {
+    #[cfg(feature = "parakeet")]
+    {
+        let service = TranscriptionService::new_streaming(&PathBuf::from(_model_dir))
+            .map_err(|e| e.to_string())?;
+
+        let mut guard = get_service().lock();
+        *guard = Some(service);
+        touch_model_used();
+
+        tracing::info!("Streaming transcription service initialised");
+        Ok(())
+    }
+
+    #[cfg(not(feature = "parakeet"))]
+    Err("Streaming backend not available in this build"
+        .to_string()
+        .into())
+}
+
+/// Open a live decoder on the loaded streaming model, without waiting.
+///
+/// `try_lock`: the service lock is held across a whole decode, and the live
+/// worker polls this from a thread that must stay responsive to cancel.
+pub(crate) fn open_streaming_decoder() -> Option<Box<dyn live::LiveDecoder>> {
+    #[cfg(feature = "parakeet")]
+    {
+        let guard = get_service().try_lock()?;
+        match guard.as_ref()? {
+            TranscriptionService::Streaming(service) => Some(Box::new(service.open_stream())),
+            _ => None,
+        }
+    }
+
+    #[cfg(not(feature = "parakeet"))]
+    None
+}
+
 fn init_fluidaudio_transcription_unlocked() -> Result<(), Error> {
     #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
     {
@@ -230,6 +286,14 @@ fn init_transcription_unlocked(model_path: String) -> Result<(), Error> {
     // If it's a direct .bin file path, use whisper
     if path.extension().map(|e| e == "bin").unwrap_or(false) {
         return init_whisper_transcription_unlocked(model_path);
+    }
+
+    // A streaming model's directory also holds encoder.int8.onnx, so the file
+    // sniff below cannot tell it from Parakeet: route by its manifest entry.
+    if manifest::get_fallback_manifest().models.iter().any(|m| {
+        manifest::is_streaming(&m.model_type) && manifest::get_model_directory(&m.id) == path
+    }) {
+        return init_streaming_transcription_unlocked(model_path);
     }
 
     // If it's a directory, check what's inside
@@ -710,6 +774,7 @@ pub fn get_transcription_backend() -> Option<String> {
             TranscriptionBackend::Whisper => "whisper".to_string(),
             TranscriptionBackend::Parakeet => "parakeet".to_string(),
             TranscriptionBackend::FluidAudio => "fluidaudio".to_string(),
+            TranscriptionBackend::Streaming => "streaming".to_string(),
         })
     }
 }

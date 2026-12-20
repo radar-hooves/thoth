@@ -31,6 +31,10 @@ const DOT_HEIGHT: f64 = 58.0;
 const PILL_WIDTH: f64 = 280.0;
 const PILL_HEIGHT: f64 = 44.0;
 
+/// Live-text layout dimensions in logical pixels; sits where the Pill does.
+const LIVE_WIDTH: f64 = 560.0;
+const LIVE_HEIGHT: f64 = 60.0;
+
 /// Fallback: padding from bottom of screen (above dock)
 const BOTTOM_PADDING: f64 = 120.0;
 
@@ -163,6 +167,7 @@ fn position_for_style<R: Runtime>(
     app: &AppHandle<R>,
     indicator: &WebviewWindow<R>,
     style: IndicatorStyle,
+    (width, _): (f64, f64),
     cursor_following_possible: bool,
 ) -> Result<(), String> {
     if style == IndicatorStyle::CursorDot {
@@ -184,7 +189,7 @@ fn position_for_style<R: Runtime>(
             fixed_position(mon, pos, dimensions_for_style(style))
         }
         IndicatorStyle::Pill => (
-            mon.x + mon.width / 2.0 - PILL_WIDTH / 2.0,
+            mon.x + mon.width / 2.0 - width / 2.0,
             mon.y + PILL_EDGE_PADDING + 30.0, // below the menu bar
         ),
     };
@@ -214,9 +219,21 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         .get_webview_window(INDICATOR_WINDOW_LABEL)
         .ok_or_else(|| "Recording indicator window not found".to_string())?;
 
-    let (w, h) = dimensions_for_style(style);
+    // A streaming model shows its words live: a wider window at the Pill's
+    // place, told to the page as "live". Display only; the configured style
+    // is untouched.
+    let live = crate::transcription::manifest::selected_model_streams();
+    let (style, (w, h)) = if live {
+        (IndicatorStyle::Pill, (LIVE_WIDTH, LIVE_HEIGHT))
+    } else {
+        (style, dimensions_for_style(style))
+    };
     let _ = indicator.set_size(tauri::Size::Logical(LogicalSize::new(w, h)));
-    let _ = indicator.emit("indicator-style", style);
+    if live {
+        let _ = indicator.emit("indicator-style", "live");
+    } else {
+        let _ = indicator.emit("indicator-style", style);
+    }
 
     // On Linux, show before positioning to ensure the window is mapped
     #[cfg(target_os = "linux")]
@@ -224,7 +241,7 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         indicator.show().map_err(|e| e.to_string())?;
     }
 
-    position_for_style(app, &indicator, style, cursor_following_possible)?;
+    position_for_style(app, &indicator, style, (w, h), cursor_following_possible)?;
 
     // Show after positioning on macOS and Windows.
     #[cfg(not(target_os = "linux"))]

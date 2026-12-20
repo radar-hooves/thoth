@@ -325,6 +325,7 @@ fn backend_label(model_type: &str) -> &'static str {
     match model_type {
         "whisper_ggml" => "Whisper",
         "nemo_transducer" => "Parakeet",
+        "nemo_streaming_transducer" => "Live",
         "fluidaudio_coreml" => "Neural Engine",
         _ => "Unknown",
     }

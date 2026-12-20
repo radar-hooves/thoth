@@ -22,6 +22,7 @@ pub use preview::{start_recording_metering, stop_recording_metering};
 pub use ring_buffer::AudioRingBuffer;
 
 use crate::error::Error;
+use crate::transcription::live::LiveFeed;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -132,6 +133,11 @@ fn spawn_idle_teardown(generation: u64) {
 /// Start recording audio to ~/.thoth/Recordings/
 #[tauri::command]
 pub fn start_recording() -> Result<String, Error> {
+    start_recording_with(None)
+}
+
+/// Start recording, optionally tapping the 16 kHz mono stream for a live session.
+pub fn start_recording_with(live: Option<LiveFeed>) -> Result<String, Error> {
     tracing::info!("Audio: start_recording called");
     let mut recorder = get_recorder().lock();
 
@@ -186,7 +192,9 @@ pub fn start_recording() -> Result<String, Error> {
         }
 
         // Arm: instant flag flip + writer thread spawn.
-        recorder.arm(&output_path).map_err(|e| e.to_string())?;
+        recorder
+            .arm(&output_path, live)
+            .map_err(|e| e.to_string())?;
     } else {
         // Cold path (warm_stream disabled): open/close on every record.
         let audio_device = device::get_recording_device(device_id.as_deref())
@@ -198,7 +206,7 @@ pub fn start_recording() -> Result<String, Error> {
         *get_metering_buffer().lock() = Some(metering_buf);
 
         recorder
-            .start(&audio_device, &output_path)
+            .start(&audio_device, &output_path, live)
             .map_err(|e| e.to_string())?;
     }
 

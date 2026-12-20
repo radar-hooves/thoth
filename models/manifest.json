@@ -1,6 +1,6 @@
 {
-  "version": 10,
-  "updated": "2026-05-30T00:00:00Z",
+  "version": 11,
+  "updated": "2026-12-21T00:00:00Z",
   "models": [
     {
       "id": "ggml-large-v3-turbo",
@@ -81,6 +81,22 @@
       "model_type": "nemo_transducer",
       "recommended": false,
       "min_app_version": null
+    },
+    {
+      "id": "nemotron-speech-streaming-en-0.6b-560ms-int8",
+      "name": "Nemotron Speech Streaming 0.6B (English, live)",
+      "description": "Shows your words as you speak. NVIDIA Nemotron streaming transducer via Sherpa-ONNX on the CPU. English only.",
+      "version": "1.0.0",
+      "download_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2",
+      "download_size": 463945051,
+      "extracted_size": 661919416,
+      "sha256": "78e2b79fcf7271553a74402a76b771b09ea40117a39566a79f52235b23db6358",
+      "required_files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
+      "archive_directory": "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25",
+      "languages": ["en"],
+      "model_type": "nemo_streaming_transducer",
+      "recommended": false,
+      "min_app_version": "2026.12.4"
     },
     {
       "id": "fluidaudio-parakeet-tdt-coreml",

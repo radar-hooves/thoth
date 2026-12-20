@@ -226,7 +226,7 @@ pub fn get_fallback_manifest() -> ModelManifest {
             // Minimal fallback if bundled manifest is somehow corrupted
             let now = chrono::Utc::now().to_rfc3339();
             ModelManifest {
-                version: 10,
+                version: 11,
                 updated: now,
                 models: vec![RemoteModelInfo {
                     id: "fluidaudio-parakeet-tdt-coreml".to_string(),
@@ -338,10 +338,33 @@ fn fluidaudio_cache_present() -> bool {
 pub fn is_backend_available(model_type: &str) -> bool {
     match model_type {
         "whisper_ggml" => true,
-        "nemo_transducer" => cfg!(feature = "parakeet"),
+        "nemo_transducer" | "nemo_streaming_transducer" => cfg!(feature = "parakeet"),
         "fluidaudio_coreml" => cfg!(all(target_os = "macos", feature = "fluidaudio")),
         _ => false,
     }
+}
+
+/// Whether a model type shows its words while the user is still speaking.
+///
+/// The one definition of streaming capability: the live session, the indicator
+/// layout and the backend routing all read it.
+pub fn is_streaming(model_type: &str) -> bool {
+    model_type == "nemo_streaming_transducer"
+}
+
+/// Whether the model the user has selected streams.
+///
+/// Reads config and the bundled manifest only, never the transcription
+/// service lock: recording start is timing-sensitive and a previous
+/// dictation's decode may be holding that lock.
+pub fn selected_model_streams() -> bool {
+    let configured = crate::config::get_config()
+        .ok()
+        .and_then(|c| c.transcription.model_id);
+    let manifest = get_fallback_manifest();
+    resolve_selected_id(&manifest.models, configured.as_deref())
+        .and_then(|id| manifest.models.iter().find(|m| m.id == id))
+        .is_some_and(|m| is_streaming(&m.model_type))
 }
 
 /// Human-readable accelerator for a model type, reflecting the host platform and
@@ -371,6 +394,8 @@ pub fn accelerator_label(model_type: &str) -> String {
                 "Sherpa-ONNX (CPU)".to_string()
             }
         }
+        // The streaming recogniser pins the CPU provider.
+        "nemo_streaming_transducer" => "Sherpa-ONNX (CPU)".to_string(),
         // CoreML/ANE only exists on macOS; the model is marked unavailable
         // elsewhere, so the label never misleads.
         "fluidaudio_coreml" => "Apple Neural Engine".to_string(),
@@ -660,8 +685,8 @@ mod tests {
     #[test]
     fn test_fallback_manifest() {
         let manifest = get_fallback_manifest();
-        assert_eq!(manifest.version, 10);
-        assert_eq!(manifest.models.len(), 6);
+        assert_eq!(manifest.version, 11);
+        assert_eq!(manifest.models.len(), 7);
 
         // FluidAudio is the recommended model
         let recommended = manifest.models.iter().find(|m| m.recommended);
@@ -690,6 +715,30 @@ mod tests {
             parakeet_models
                 .iter()
                 .any(|m| m.id == "parakeet-tdt-0.6b-v3-int8")
+        );
+    }
+
+    #[test]
+    fn only_the_streaming_model_type_streams() {
+        assert!(is_streaming("nemo_streaming_transducer"));
+        assert!(!is_streaming("nemo_transducer"));
+        assert!(!is_streaming("whisper_ggml"));
+        assert!(!is_streaming("fluidaudio_coreml"));
+
+        let manifest = get_fallback_manifest();
+        let streaming: Vec<_> = manifest
+            .models
+            .iter()
+            .filter(|m| is_streaming(&m.model_type))
+            .collect();
+        assert_eq!(streaming.len(), 1);
+        assert_eq!(
+            streaming[0].id,
+            "nemotron-speech-streaming-en-0.6b-560ms-int8"
+        );
+        assert_eq!(
+            is_backend_available("nemo_streaming_transducer"),
+            cfg!(feature = "parakeet")
         );
     }
 

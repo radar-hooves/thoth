@@ -75,3 +75,14 @@ SUCH DAMAGE.
 
 The Australian (`D`) variant data was contributed by Benjamin Titze, sourced
 from the Macquarie Dictionary and Australian government style manuals.
+
+---
+
+## Nemotron Speech Streaming (live dictation model)
+
+Thoth downloads, on request and never bundled, NVIDIA's
+`nemotron-speech-streaming-en-0.6b` as exported to ONNX for sherpa-onnx
+(`sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25`). It is
+licensed under the NVIDIA Open Model License.
+
+Attribution: Nemotron Speech Streaming, NVIDIA.

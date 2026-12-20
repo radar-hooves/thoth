@@ -19,6 +19,7 @@
 //! pressing record is an instant flag flip rather than a ~150ms device open.
 
 use crate::TELEMETRY_TARGET;
+use crate::transcription::live::LiveFeed;
 
 use super::format::AudioConverter;
 use super::ring_buffer::AudioRingBuffer;
@@ -225,7 +226,7 @@ impl AudioRecorder {
     ///
     /// Requires the stream to already be warm. This is intentionally instant —
     /// it sets the armed flag only AFTER the writer thread is spawned and ready.
-    pub fn arm(&mut self, output_path: &Path) -> Result<()> {
+    pub fn arm(&mut self, output_path: &Path, live: Option<LiveFeed>) -> Result<()> {
         if self.stream.is_none() {
             return Err(anyhow!(
                 "Cannot arm: stream is not warm. Call warm_up() first."
@@ -257,7 +258,7 @@ impl AudioRecorder {
 
         let writer_path = output_path.to_path_buf();
         self.writer_handle = Some(std::thread::spawn(move || {
-            write_audio_to_file(receiver, &writer_path, source_rate, source_channels)
+            write_audio_to_file(receiver, &writer_path, source_rate, source_channels, live)
         }));
 
         // Armed flag is set LAST so the callback doesn't send until the writer
@@ -379,11 +380,16 @@ impl AudioRecorder {
         let device = host
             .default_input_device()
             .ok_or_else(|| anyhow!("No default input device available"))?;
-        self.start(&device, output_path)
+        self.start(&device, output_path, None)
     }
 
     /// Start recording from a specific device (legacy single-call API).
-    pub fn start(&mut self, device: &cpal::Device, output_path: &Path) -> Result<()> {
+    pub fn start(
+        &mut self,
+        device: &cpal::Device,
+        output_path: &Path,
+        live: Option<LiveFeed>,
+    ) -> Result<()> {
         if self.stream.is_some() {
             return Err(anyhow!("Recording already in progress"));
         }
@@ -391,7 +397,7 @@ impl AudioRecorder {
         tracing::info!("AudioRecorder::start (legacy): device='{}'", device_name);
 
         self.warm_up(device)?;
-        self.arm(output_path)?;
+        self.arm(output_path, live)?;
         Ok(())
     }
 
@@ -443,6 +449,7 @@ fn write_audio_to_file(
     path: &Path,
     source_rate: u32,
     source_channels: usize,
+    live: Option<LiveFeed>,
 ) -> Result<()> {
     let spec = hound::WavSpec {
         channels: 1,
@@ -499,6 +506,9 @@ fn write_audio_to_file(
             }
             *total += resampled.len();
             feed_gate(gate, &resampled);
+            if let Some(live) = &live {
+                live.send(&resampled);
+            }
         }
         Ok(())
     };
@@ -535,6 +545,9 @@ fn write_audio_to_file(
     }
     total_samples += tail.len();
     feed_gate(&mut gate, &tail);
+    if let Some(live) = &live {
+        live.send(&tail);
+    }
     activity.publish(&gate);
 
     writer.finalize()?;
@@ -562,7 +575,7 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded::<RecordingMsg>();
         let writer_path = path.to_path_buf();
         let handle = std::thread::spawn(move || {
-            write_audio_to_file(rx, &writer_path, source_rate, channels)
+            write_audio_to_file(rx, &writer_path, source_rate, channels, None)
         });
 
         // Send the audio in small blocks, mimicking cpal callback cadence.
@@ -606,7 +619,8 @@ mod tests {
         let writer_path = path.to_path_buf();
         // 16kHz mono in, 16kHz mono out: no resampling, so the gate sees the
         // fixture unchanged and the assertion is about the gate, not rubato.
-        let handle = std::thread::spawn(move || write_audio_to_file(rx, &writer_path, 16_000, 1));
+        let handle =
+            std::thread::spawn(move || write_audio_to_file(rx, &writer_path, 16_000, 1, None));
 
         for block in pcm.chunks(512) {
             tx.send(RecordingMsg::Samples(block.to_vec())).unwrap();
@@ -637,6 +651,47 @@ mod tests {
             "the gate must stop when the recording does"
         );
         fs::remove_file(path).ok();
+    }
+
+    /// A live consumer that sleeps on every chunk must not slow the writer.
+    #[test]
+    #[serial_test::serial(writer_thread)]
+    fn the_writer_does_not_wait_on_a_slow_live_consumer() {
+        use crate::transcription::live::{LiveDecoder, LiveSession};
+
+        struct Slow;
+        impl LiveDecoder for Slow {
+            fn step(&mut self, _: &[f32]) -> Option<String> {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                Some(String::new())
+            }
+            fn finish(&mut self) -> Option<String> {
+                Some(String::new())
+            }
+        }
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("live_tap.wav");
+        let mut once: Option<Box<dyn LiveDecoder>> = Some(Box::new(Slow));
+        let (session, feed) = LiveSession::spawn(Box::new(move || once.take()), |_| {}).unwrap();
+
+        let (tx, rx) = crossbeam_channel::unbounded::<RecordingMsg>();
+        let writer_path = path.clone();
+        let handle = std::thread::spawn(move || {
+            write_audio_to_file(rx, &writer_path, 16_000, 1, Some(feed))
+        });
+        let started = std::time::Instant::now();
+        for _ in 0..200 {
+            tx.send(RecordingMsg::Samples(vec![0.1; 512])).unwrap();
+        }
+        tx.send(RecordingMsg::Stop).unwrap();
+        handle.join().unwrap().unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "writer took {:?} with a slow live consumer",
+            started.elapsed()
+        );
+        session.cancel();
     }
 
     /// Stand-in for the writer's several `?` paths: it starts the gate, then
@@ -731,7 +786,7 @@ mod tests {
         for i in 0..8 {
             let started = std::time::Instant::now();
             recorder
-                .arm(&dir.path().join(format!("take{i}.wav")))
+                .arm(&dir.path().join(format!("take{i}.wav")), None)
                 .unwrap();
             std::thread::sleep(std::time::Duration::from_millis(40));
             recorder.disarm().unwrap();
@@ -747,7 +802,7 @@ mod tests {
         assert!(!recorder.is_warm(), "a failed stream is not warm");
         recorder.warm_up(&device).unwrap();
         assert!(recorder.is_warm() && !recorder.stream_failed());
-        recorder.arm(&dir.path().join("after.wav")).unwrap();
+        recorder.arm(&dir.path().join("after.wav"), None).unwrap();
         recorder.disarm().unwrap();
         recorder.cool_down();
     }
@@ -771,7 +826,7 @@ mod tests {
             println!("No usable audio input device, skipping test");
             return;
         };
-        if recorder.start(&device, &output_path).is_err() {
+        if recorder.start(&device, &output_path, None).is_err() {
             println!("No usable audio input device, skipping test");
             return;
         }
@@ -797,7 +852,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let output_path = dir.path().join("test.wav");
         let mut recorder = AudioRecorder::new();
-        assert!(recorder.arm(&output_path).is_err());
+        assert!(recorder.arm(&output_path, None).is_err());
     }
 
     #[test]
