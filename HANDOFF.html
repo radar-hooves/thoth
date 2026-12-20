@@ -110,7 +110,6 @@ table.detail th, table.detail td { padding: .35rem .9rem .35rem 0; border-bottom
   .row.head { display: none; }
   .next, .items { margin-left: 0; }
 }
-[data-done] { opacity: .5; text-decoration: line-through; }
 @media (prefers-reduced-motion: reduce) { .thread > summary::before { transition: none; } }
 </style>
 </head>
@@ -145,8 +144,8 @@ No scripts, no external loads, no secret values, no names of anyone outside the 
 <p>The factory now gives every desktop app a self-updater. It fetches <code>latest.json</code> and the signed installer with no credential, and GitHub refuses that for a private repo. There are three ways round it. Make Bragi public: the runbook in bragi-archive#244 is ready, and you and the co-contributor pick the day. Publish only Bragi's signed installers to a public releases repo: one more repo, plus a write token in the release job. Ship a GitHub token inside the app: not recommended, because anyone holding the app can extract it. The recommendation is to go public, which needs nothing new. Bragi's updater is built either way; it reaches the Macs once you choose.</p>
 </article>
 <article class="ask" data-id="thoth-not-worth-it" data-kind="decide" data-track="#208">
-<h4>Close eight Thoth feature ideas as not worth building?</h4>
-<p>Working the backlog to zero, these eight were judged to cost more than they give. Voice editing by phrases such as "scratch that" (#87): idea only, no design. A picker over past transcriptions (#131): Copy Last and History already cover it. A broader model catalogue with streaming (#182), and the live transcript overlay that depends on it (#189). Multilingual and translate (#184): English-only is today's scope, and no household speaker has asked. Muting other audio while recording (#186). Detecting macOS Secure Input (#187): no reproduction yet. Restoring the clipboard on paste receipt rather than after a fixed second (#188): the fixed second has not failed anyone. A yes closes all eight, each with its reason. Name any you want kept and it gets built.</p>
+<h4>Close seven Thoth feature ideas as not worth building?</h4>
+<p>Working the backlog to zero, these seven were judged to cost more than they give. Voice editing by phrases such as "scratch that" (#87): idea only, no design. A picker over past transcriptions (#131): Copy Last and History already cover it. A broader model catalogue (#182): live dictation now runs on its own streaming model without it. Multilingual and translate (#184): English-only is today's scope, and no household speaker has asked. Muting other audio while recording (#186). Detecting macOS Secure Input (#187): no reproduction yet. Restoring the clipboard on paste receipt rather than after a fixed second (#188): the fixed second has not failed anyone. A yes closes all seven, each with its reason. Name any you want kept and it gets built.</p>
 </article>
 <article class="ask" data-id="unreached-features" data-kind="decide" data-track="#208">
 <h4>Build or drop five features the docs promise but no screen ever reached?</h4>
