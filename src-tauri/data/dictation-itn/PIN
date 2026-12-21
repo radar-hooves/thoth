@@ -1,5 +1,5 @@
 repo    radar-hooves/rootstock
-commit  83ac16937438e8bdae16b529cf8829f196e6b295
+commit  8800ac619f9c04a13b1a32f0b798c69d4453d1ce
 path    tools/dictation-itn/release/dictation-itn.bin
-sha256  823a98746c71793d21a5b289b15543d36ecda886982d4e9f132d78566cbdbefc
+sha256  7c0b91f9a515da112a385ac52e44035a30642b80b3682195992119232cbfebe4
 vectors tools/dictation-itn/vectors.tsv, same commit

@@ -55,3 +55,37 @@ fn wordhoard_apply_fixtures_v1() {
         failed.join("\n")
     );
 }
+
+/// The household list's spellings from the 21/12/2026 test dictations (#237),
+/// run through the same apply path.
+#[test]
+fn household_spellings_from_the_test_dictations() {
+    let list: List = serde_json::from_str(
+        r#"{
+            "entries": [
+                {"from": "budgees", "to": "budgies", "caseSensitive": false},
+                {"from": "haysol", "to": "Hey Saul", "caseSensitive": false}
+            ],
+            "canonicalTerms": [
+                {"term": "TradingView", "aliases": ["trading view"], "policy": "aliasOnly"},
+                {"term": "Deepvue", "aliases": ["deep view"], "policy": "aliasOnly"}
+            ]
+        }"#,
+    )
+    .unwrap();
+    for (text, expected) in [
+        (
+            "eight budgees, and one giraffe",
+            "eight budgies, and one giraffe",
+        ),
+        (
+            "Godswood, Haysol, Trading View, Deep View, Jellyfin.",
+            "Godswood, Hey Saul, TradingView, Deepvue, Jellyfin.",
+        ),
+    ] {
+        assert_eq!(
+            apply_list(&list.entries, &list.canonical_terms, text),
+            expected
+        );
+    }
+}

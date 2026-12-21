@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Live words appear at your text cursor.** They no longer show in the recording indicator: as you speak, the words so far are marked at the cursor in whatever app has focus, the way Apple's Dictation does, and the final text replaces them when it is ready. This is a small input method, Thoth Live Words, that Thoth installs in `~/Library/Input Methods` the first time live words are on; macOS asks once whether to allow it. It runs beside your keyboard layout without changing it, and a key you press clears the provisional words first so they are never typed. When the app cannot take the text that way, Thoth pastes it as before. The recording indicator keeps its chosen style during live dictation. Live words are macOS only.
 
+### Fixed
+
+- **The word "no" is no longer shouted as "NO".** The dictation cleanup grammar no longer reads a spoken "no" as an abbreviation.
+- **Dates read one way.** Month names are capitalised, and "from the third to the fifth of January 2027" becomes "from 3 to 5 January 2027".
+- **"Five minutes to ten" stays words,** like "ten to six", instead of half digits; "five minutes past ten" becomes 10:05.
+
 ## [2026.12.6] - 2026-12-21
 
 ### Changed
