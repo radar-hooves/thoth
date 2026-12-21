@@ -29,6 +29,12 @@ unsafe extern "C" {
     fn TISEnableInputSource(source: TisInputSourceRef) -> OsStatus;
     fn TISSelectInputSource(source: TisInputSourceRef) -> OsStatus;
     fn TISDeselectInputSource(source: TisInputSourceRef) -> OsStatus;
+    #[cfg(test)]
+    static kTISPropertyInputSourceID: CFStringRef;
+    #[cfg(test)]
+    static kTISPropertyInputSourceIsSelected: CFStringRef;
+    #[cfg(test)]
+    fn TISCopyCurrentKeyboardInputSource() -> TisInputSourceRef;
 }
 
 /// Tell the system an input method bundle is there. Returns the OSStatus.
@@ -87,5 +93,34 @@ impl InputSource {
     pub(super) fn deselect(&self) -> OsStatus {
         // SAFETY: `raw` is a live input source.
         unsafe { TISDeselectInputSource(self.raw()) }
+    }
+}
+
+/// The id of the current keyboard layout source, for the real-path test.
+#[cfg(test)]
+pub(super) fn current_keyboard_id() -> Option<String> {
+    // SAFETY: the copied source is a Create-rule CFType; the ID property is a CFString it owns.
+    unsafe {
+        let source = TISCopyCurrentKeyboardInputSource();
+        if source.is_null() {
+            return None;
+        }
+        let source = CFType::wrap_under_create_rule(source.cast());
+        let id = TISGetInputSourceProperty(
+            source.as_concrete_TypeRef().cast(),
+            kTISPropertyInputSourceID,
+        );
+        (!id.is_null()).then(|| CFString::wrap_under_get_rule(id as CFStringRef).to_string())
+    }
+}
+
+#[cfg(test)]
+impl InputSource {
+    pub(super) fn is_selected(&self) -> bool {
+        // SAFETY: the key is a Carbon constant; the value is a CFBoolean owned by the source.
+        unsafe {
+            let value = TISGetInputSourceProperty(self.raw(), kTISPropertyInputSourceIsSelected);
+            !value.is_null() && bool::from(CFBoolean::wrap_under_get_rule(value as CFBooleanRef))
+        }
     }
 }

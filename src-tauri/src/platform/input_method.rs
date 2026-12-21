@@ -338,6 +338,67 @@ impl Drop for Dictation {
     }
 }
 
+/// The real path without an `AppHandle`, for the ignored real-path test: the
+/// calling thread stands in for the main thread.
+#[cfg(test)]
+pub(crate) mod driver {
+    use super::*;
+
+    struct DirectOps;
+
+    impl SourceOps for DirectOps {
+        fn select(&self) {
+            objc2::rc::autoreleasepool(|_| match tis::InputSource::find(BUNDLE_ID) {
+                Some(source) => println!("select status {}", source.select()),
+                None => println!("select: input method not registered"),
+            });
+        }
+        fn deselect(&self) {
+            objc2::rc::autoreleasepool(|_| {
+                if let Some(source) = tis::InputSource::find(BUNDLE_ID) {
+                    println!("deselect status {}", source.deselect());
+                }
+            });
+        }
+    }
+
+    /// Install `bundle`, serve the socket, register and enable; the dictation
+    /// selects and deselects on the calling thread.
+    pub(crate) fn serve(bundle: &Path) -> Dictation {
+        let home = dirs::home_dir().expect("home directory");
+        let hub = Arc::new(
+            Hub::bind(&socket_path(&home, bundle).expect("bundle declares a socket"))
+                .expect("socket bound"),
+        );
+        let dir = home.join("Library/Input Methods");
+        let outcome = install_bundle(bundle, &dir).expect("install");
+        println!("install: {outcome:?}");
+        let installed = dir.join(BUNDLE_NAME);
+        objc2::rc::autoreleasepool(|_| {
+            register_and_enable(&installed, outcome == Installed::Replaced)
+        });
+        Dictation::new(hub, Arc::new(DirectOps))
+    }
+
+    impl Dictation {
+        /// The client bundle id the input method reports, read from any thread.
+        pub(crate) fn client_probe(&self) -> impl Fn() -> Option<String> + Send + 'static {
+            let hub = self.hub.clone();
+            move || hub.active_client()
+        }
+    }
+
+    /// (current keyboard layout id, whether the palette is selected, enabled).
+    pub(crate) fn sources() -> (Option<String>, Option<bool>) {
+        objc2::rc::autoreleasepool(|_| {
+            (
+                tis::current_keyboard_id(),
+                tis::InputSource::find(BUNDLE_ID).map(|s| s.is_selected()),
+            )
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

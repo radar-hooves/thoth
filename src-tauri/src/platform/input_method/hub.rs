@@ -129,6 +129,12 @@ impl Hub {
         self.state.lock().active.is_some()
     }
 
+    /// The client bundle id the input method reports, while it has one.
+    #[cfg(test)]
+    pub(crate) fn active_client(&self) -> Option<String> {
+        self.state.lock().active.clone()
+    }
+
     /// Take the marked text over for `token`, wiping whatever the last owner left.
     pub(crate) fn begin(&self, token: u64) {
         let mut state = self.state.lock();

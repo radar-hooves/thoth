@@ -6,7 +6,10 @@
 //   Thoth -> here: {"mark":"text"} {"commit":"text","id":n} {"clear":true}
 //   here -> Thoth: {"active":"<client bundle id>"} {"inactive":true}
 //                  {"committed":true|false,"id":n}
+// While secure event input is on (password fields, the lock screen) nothing is
+// marked and every commit is refused, checked at each mark and commit.
 
+import Carbon.HIToolbox
 import Cocoa
 import CommonCrypto
 import InputMethodKit
@@ -95,6 +98,10 @@ private func holdsMarks(_ target: any Client) -> Bool {
 }
 
 private func showMarked() {
+  if IsSecureEventInputEnabled() {
+    clearAllMarked()
+    return
+  }
   guard let activeClient, !liveText.isEmpty else { return }
   activeClient.setMarkedText(
     liveText, selectionRange: NSRange(location: (liveText as NSString).length, length: 0),
@@ -127,7 +134,10 @@ private func handle(_ message: [String: Any]) {
     if text.isEmpty { clearAllMarked() } else { showMarked() }
   } else if let text = message["commit"] as? String {
     let id = message["id"] ?? NSNull()
-    if let activeClient {
+    if IsSecureEventInputEnabled() {
+      clearAllMarked()
+      send(["committed": false, "id": id])
+    } else if let activeClient {
       for other in markedClients where other !== activeClient { clearMarked(in: other) }
       activeClient.insertText(text, replacementRange: noRange)
       markedClients.removeAll()

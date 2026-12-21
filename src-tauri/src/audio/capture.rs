@@ -802,6 +802,173 @@ mod tests {
         }
     }
 
+    /// One recording, at real time, through the real live-words path: the
+    /// installed input method at the text cursor of the frontmost app. Marks
+    /// go to the hub as the streaming model hears words; the final pass and
+    /// post-processing then run as in `two_pass_latency` and commit through the
+    /// hub. Prints timings and the commit outcome, never the text: the final
+    /// text goes to the file `THOTH_IM_OUT`.
+    ///
+    /// Needs the main thread for TIS (run the signed binary with
+    /// `--test-threads=1`) and a server the input method trusts: re-sign the
+    /// test binary with `codesign --force -s - -i com.poodle64.thoth`.
+    /// `THOTH_IM_FILE=<audio> THOTH_IM_OUT=<file> THOTH_IM_SHOTS=<dir>`.
+    #[cfg(all(target_os = "macos", feature = "parakeet"))]
+    #[test]
+    #[ignore]
+    #[serial_test::serial]
+    fn input_method_on_the_real_path() {
+        use crate::platform::input_method::driver;
+        use crate::transcription::live::{LiveDecoder, LiveSession, LiveText};
+        use crate::transcription::{manifest, streaming};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        unsafe extern "C" {
+            fn pthread_main_np() -> i32;
+        }
+        // SAFETY: plain libc query.
+        println!("on main thread: {}", unsafe { pthread_main_np() } == 1);
+
+        let file = PathBuf::from(std::env::var("THOTH_IM_FILE").expect("THOTH_IM_FILE"));
+        let out = PathBuf::from(std::env::var("THOTH_IM_OUT").expect("THOTH_IM_OUT"));
+        let shots = std::env::var("THOTH_IM_SHOTS").ok().map(PathBuf::from);
+        let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("input-method/build/ThothLive.app");
+        assert!(bundle.is_dir(), "build the input method first");
+
+        let model = manifest::streaming_model().expect("manifest has a streaming model");
+        let model_dir = manifest::get_model_directory(&model.id);
+        let service = Arc::new(streaming::TranscriptionService::new(&model_dir).unwrap());
+        let data = tempdir().unwrap();
+        // SAFETY: only `#[serial]` tests touch THOTH_DATA_DIR.
+        unsafe { std::env::set_var("THOTH_DATA_DIR", data.path()) };
+        crate::transcription::warmup_transcription();
+        crate::transcription::get_transcription_backend()
+            .expect("the final model must load for this measurement");
+        let config = crate::pipeline::effective_pipeline_config().unwrap();
+
+        let wav = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        crate::audio::decode::decode_audio_to_wav(&file, wav.path(), &AtomicBool::new(false))
+            .unwrap();
+        let (pcm, _) = crate::audio::wav::read_mono_f32(wav.path()).unwrap();
+
+        let dictation = driver::serve(&bundle);
+        std::thread::sleep(Duration::from_secs(1));
+        println!("before: {:?}", driver::sources());
+
+        let marker = dictation.marker();
+        let first_mark: Arc<parking_lot::Mutex<Option<Instant>>> =
+            Arc::new(parking_lot::Mutex::new(None));
+        let sink = first_mark.clone();
+        let emit = move |t: &LiveText| {
+            if !(t.settled.is_empty() && t.draft.is_empty()) {
+                sink.lock().get_or_insert_with(Instant::now);
+            }
+            marker(t);
+        };
+        let opener = service.clone();
+        let (session, feed) = LiveSession::spawn(
+            Box::new(move || Some(Box::new(opener.open_stream()) as Box<dyn LiveDecoder>)),
+            emit,
+        )
+        .unwrap();
+
+        let saved = data.path().join("real_path.wav");
+        let (tx, rx) = crossbeam_channel::unbounded::<RecordingMsg>();
+        let writer_path = saved.clone();
+        let writer = std::thread::spawn(move || {
+            write_audio_to_file(rx, &writer_path, 16_000, 1, Some(feed))
+        });
+
+        let start = Instant::now();
+        let active_at: Arc<parking_lot::Mutex<Option<(Duration, String)>>> =
+            Arc::new(parking_lot::Mutex::new(None));
+        let probe = dictation.client_probe();
+        let (seen, stop_poll) = (active_at.clone(), Arc::new(AtomicBool::new(false)));
+        let stop = stop_poll.clone();
+        let poller = std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                if let Some(client) = probe() {
+                    seen.lock().get_or_insert((start.elapsed(), client));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        dictation.begin();
+
+        let shoot = |name: &str| {
+            if let Some(dir) = &shots {
+                let _ = std::process::Command::new("screencapture")
+                    .arg("-x")
+                    .arg(dir.join(format!("{name}.png")))
+                    .spawn();
+            }
+        };
+        let mut shot_at = vec![(2_500u128, "mid-2.5s"), (4_000, "mid-4s")]
+            .into_iter()
+            .peekable();
+        let block = 512;
+        for (i, chunk) in pcm.chunks(block).enumerate() {
+            let due = start + Duration::from_micros((i * block) as u64 * 1_000_000 / 16_000);
+            if let Some(wait) = due.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait);
+            }
+            if shot_at
+                .peek()
+                .is_some_and(|(ms, _)| start.elapsed().as_millis() >= *ms)
+            {
+                shoot(shot_at.next().unwrap().1);
+            }
+            tx.send(RecordingMsg::Samples(chunk.to_vec())).unwrap();
+        }
+
+        let released = Instant::now();
+        session.cancel();
+        tx.send(RecordingMsg::Stop).unwrap();
+        writer.join().unwrap().unwrap();
+        let raw =
+            crate::transcription::transcribe_file(saved.to_string_lossy().to_string()).unwrap();
+        let text = crate::pipeline::apply_text_post_processing(raw, &config).unwrap();
+        let final_ready = released.elapsed();
+        fs::write(&out, &text).unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let outcome = runtime.block_on(dictation.commit(&text));
+        let commit_done = released.elapsed();
+        std::thread::sleep(Duration::from_millis(700));
+        shoot("after-commit");
+        std::thread::sleep(Duration::from_millis(700));
+
+        stop_poll.store(true, Ordering::Relaxed);
+        poller.join().unwrap();
+        println!("audio {:.1} s", pcm.len() as f64 / 16_000.0);
+        println!(
+            "feed start to IM active: {:?}",
+            active_at
+                .lock()
+                .as_ref()
+                .map(|(t, c)| (t.as_millis(), c.clone()))
+        );
+        println!(
+            "feed start to first mark sent: {:?} ms",
+            first_mark
+                .lock()
+                .map(|t| t.duration_since(start).as_millis())
+        );
+        println!(
+            "last frame to final text {} ms, to commit outcome {} ms",
+            final_ready.as_millis(),
+            commit_done.as_millis()
+        );
+        println!("commit outcome: {outcome:?}");
+        drop(dictation);
+        std::thread::sleep(Duration::from_millis(500));
+        println!("after: {:?}", driver::sources());
+    }
+
     /// Stand-in for the writer's several `?` paths: it starts the gate, then
     /// leaves through an error rather than through the `Stop` sentinel.
     fn writer_that_fails_after_starting_the_gate() -> Result<()> {
