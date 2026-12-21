@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The word "no" is no longer shouted as "NO".** The dictation cleanup grammar no longer reads a spoken "no" as an abbreviation.
+- **Dates read one way.** Month names are capitalised, and "from the third to the fifth of January 2027" becomes "from 3 to 5 January 2027".
+- **"Five minutes to ten" stays words,** like "ten to six", instead of half digits; "five minutes past ten" becomes 10:05.
+
 ## [2026.12.6] - 2026-12-21
 
 ### Changed
