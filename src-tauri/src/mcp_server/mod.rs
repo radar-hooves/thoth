@@ -449,8 +449,8 @@ impl ThothMcp {
                         "`patch` must be a JSON object, not a scalar or array".into(),
                     ));
                 }
-                let cfg =
-                    crate::config::patch_config(patch_val).map_err(|e| core_err(e.to_string()))?;
+                let cfg = crate::transcription::patch_config_applying_model(patch_val)
+                    .map_err(|e| core_err(e.to_string()))?;
                 json_result(&cfg)
             }
             other => Err(core_err(format!(

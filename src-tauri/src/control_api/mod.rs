@@ -300,7 +300,7 @@ async fn handle_patch_settings(
         ));
     }
     let before = crate::config::get_config()?.integrations;
-    let after = crate::config::patch_config(patch)?.integrations;
+    let after = crate::transcription::patch_config_applying_model(patch)?.integrations;
     if before != after {
         // Restarting aborts the serving task, and this handler runs on it: defer
         // so the 200 reaches the caller first.

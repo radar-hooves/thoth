@@ -610,6 +610,45 @@ pub fn spawn_idle_unload_watcher() {
     });
 }
 
+/// How long a model switch waits for a recording or transcription to finish.
+const MODEL_SWITCH_WAIT: Duration = Duration::from_secs(120);
+
+fn selected_model_changed(before: &Option<String>, after: &Option<String>) -> bool {
+    before != after
+}
+
+/// Apply a settings patch from an API caller (MCP, HTTP), loading the model it
+/// selects.
+///
+/// `patch_config` only saves; the Settings window follows its own save with an
+/// explicit init, so it does not come through here. The old engine is unloaded
+/// and the selection warmed on a background thread, once nothing is recording
+/// or transcribing.
+pub fn patch_config_applying_model(
+    patch: serde_json::Value,
+) -> Result<crate::config::Config, Error> {
+    let before = crate::config::get_config()?.transcription.model_id;
+    let config = crate::config::patch_config(patch)?;
+    if selected_model_changed(&before, &config.transcription.model_id) {
+        std::thread::spawn(|| {
+            let deadline = Instant::now() + MODEL_SWITCH_WAIT;
+            loop {
+                let busy = crate::audio::is_recording() || gate::gate().in_use();
+                if !busy && unload_transcription_model() != UnloadOutcome::Busy {
+                    warmup_transcription();
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    tracing::warn!("Model switch abandoned: transcription stayed busy");
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+    }
+    Ok(config)
+}
+
 /// Eagerly initialise the transcription model in the background.
 /// Triggers Metal shader compilation so the first recording is instant.
 ///
@@ -879,6 +918,16 @@ mod tests {
             Duration::from_secs(600),
             true
         ));
+    }
+
+    #[test]
+    fn only_a_changed_model_id_triggers_a_reload() {
+        let a = Some("a".to_string());
+        let b = Some("b".to_string());
+        assert!(!selected_model_changed(&a, &a));
+        assert!(!selected_model_changed(&None, &None));
+        assert!(selected_model_changed(&a, &b));
+        assert!(selected_model_changed(&None, &a));
     }
 
     /// A timeout of zero would otherwise mean "unload immediately, every tick".
