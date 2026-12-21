@@ -6435,7 +6435,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "hound",
- "libc",
  "mockito",
  "num_cpus",
  "objc2",

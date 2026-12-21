@@ -352,19 +352,22 @@ pub fn is_streaming(model_type: &str) -> bool {
     model_type == "nemo_streaming_transducer"
 }
 
-/// Whether the model the user has selected streams.
+/// Whether a manifest model id names a streaming model.
+pub fn is_streaming_model_id(id: &str) -> bool {
+    get_fallback_manifest()
+        .models
+        .iter()
+        .any(|m| m.id == id && is_streaming(&m.model_type))
+}
+
+/// The manifest's streaming model, which decodes live words.
 ///
-/// Reads config and the bundled manifest only, never the transcription
-/// service lock: recording start is timing-sensitive and a previous
-/// dictation's decode may be holding that lock.
-pub fn selected_model_streams() -> bool {
-    let configured = crate::config::get_config()
-        .ok()
-        .and_then(|c| c.transcription.model_id);
-    let manifest = get_fallback_manifest();
-    resolve_selected_id(&manifest.models, configured.as_deref())
-        .and_then(|id| manifest.models.iter().find(|m| m.id == id))
-        .is_some_and(|m| is_streaming(&m.model_type))
+/// Independent of the selected model: the selection is always the final model.
+pub fn streaming_model() -> Option<RemoteModelInfo> {
+    get_fallback_manifest()
+        .models
+        .into_iter()
+        .find(|m| is_streaming(&m.model_type) && is_backend_available(&m.model_type))
 }
 
 /// Human-readable accelerator for a model type, reflecting the host platform and
@@ -427,7 +430,8 @@ fn is_update_available(downloaded: bool, installed: Option<&str>, manifest_versi
 /// fresh install and can also name a model this build cannot run (a config
 /// copied from macOS to Linux, or a feature dropped from the build).
 ///
-/// Resolution order, all filtered on `is_backend_available`:
+/// Resolution order, all filtered on `is_backend_available` and never a streaming
+/// model (those decode live words, never the final text):
 ///
 /// 1. the configured model, if this build can run it;
 /// 2. otherwise the first recommended model this build can run;
@@ -445,7 +449,9 @@ pub fn resolve_selected_id<'a>(
     models: &'a [RemoteModelInfo],
     configured: Option<&'a str>,
 ) -> Option<&'a str> {
-    let runnable = |m: &&'a RemoteModelInfo| is_backend_available(&m.model_type);
+    let runnable = |m: &&'a RemoteModelInfo| {
+        is_backend_available(&m.model_type) && !is_streaming(&m.model_type)
+    };
 
     if let Some(id) = configured
         && let Some(m) = models.iter().find(|m| m.id == id).filter(runnable)
@@ -739,6 +745,19 @@ mod tests {
         assert_eq!(
             is_backend_available("nemo_streaming_transducer"),
             cfg!(feature = "parakeet")
+        );
+    }
+
+    #[test]
+    fn the_streaming_model_is_never_resolved_as_the_final_model() {
+        let manifest = get_fallback_manifest();
+        let id = "nemotron-speech-streaming-en-0.6b-560ms-int8";
+        assert!(is_streaming_model_id(id));
+        assert!(!is_streaming_model_id("ggml-large-v3-turbo"));
+        assert_ne!(resolve_selected_id(&manifest.models, Some(id)), Some(id));
+        assert_eq!(
+            streaming_model().map(|m| m.id).as_deref(),
+            cfg!(feature = "parakeet").then_some(id)
         );
     }
 

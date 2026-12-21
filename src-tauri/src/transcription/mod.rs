@@ -42,8 +42,6 @@ pub enum TranscriptionBackend {
     Parakeet,
     /// FluidAudio with Apple Neural Engine via CoreML (fastest on Apple Silicon)
     FluidAudio,
-    /// Sherpa-ONNX streaming transducer (live dictation)
-    Streaming,
 }
 
 /// Unified transcription service that can use either backend
@@ -51,8 +49,6 @@ pub enum TranscriptionService {
     Whisper(whisper::WhisperTranscriptionService),
     #[cfg(feature = "parakeet")]
     Parakeet(parakeet::TranscriptionService),
-    #[cfg(feature = "parakeet")]
-    Streaming(streaming::TranscriptionService),
     #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
     FluidAudio(fluidaudio::TranscriptionService),
 }
@@ -71,13 +67,6 @@ impl TranscriptionService {
         Ok(Self::Parakeet(service))
     }
 
-    /// Create a new transcription service with the streaming backend
-    #[cfg(feature = "parakeet")]
-    pub fn new_streaming(model_dir: &std::path::Path) -> anyhow::Result<Self> {
-        let service = streaming::TranscriptionService::new(model_dir)?;
-        Ok(Self::Streaming(service))
-    }
-
     /// Create a new transcription service with the FluidAudio backend (Apple Neural Engine)
     #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
     pub fn new_fluidaudio() -> anyhow::Result<Self> {
@@ -91,8 +80,6 @@ impl TranscriptionService {
             Self::Whisper(service) => service.transcribe(audio_path),
             #[cfg(feature = "parakeet")]
             Self::Parakeet(service) => service.transcribe(audio_path),
-            #[cfg(feature = "parakeet")]
-            Self::Streaming(service) => service.transcribe(audio_path),
             #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
             Self::FluidAudio(service) => service.transcribe(audio_path),
         }
@@ -104,8 +91,6 @@ impl TranscriptionService {
             Self::Whisper(_) => TranscriptionBackend::Whisper,
             #[cfg(feature = "parakeet")]
             Self::Parakeet(_) => TranscriptionBackend::Parakeet,
-            #[cfg(feature = "parakeet")]
-            Self::Streaming(_) => TranscriptionBackend::Streaming,
             #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
             Self::FluidAudio(_) => TranscriptionBackend::FluidAudio,
         }
@@ -191,42 +176,94 @@ fn init_parakeet_transcription_unlocked(_model_dir: String) -> Result<(), Error>
         .into())
 }
 
-fn init_streaming_transcription_unlocked(_model_dir: String) -> Result<(), Error> {
-    #[cfg(feature = "parakeet")]
-    {
-        let service = TranscriptionService::new_streaming(&PathBuf::from(_model_dir))
-            .map_err(|e| e.to_string())?;
+/// The streaming recogniser that decodes live words, loaded beside the final
+/// model and independent of it.
+#[cfg(feature = "parakeet")]
+static LIVE_SERVICE: OnceLock<Mutex<Option<streaming::TranscriptionService>>> = OnceLock::new();
 
-        let mut guard = get_service().lock();
-        *guard = Some(service);
-        touch_model_used();
-
-        tracing::info!("Streaming transcription service initialised");
-        Ok(())
-    }
-
-    #[cfg(not(feature = "parakeet"))]
-    Err("Streaming backend not available in this build"
-        .to_string()
-        .into())
+#[cfg(feature = "parakeet")]
+fn get_live_service() -> &'static Mutex<Option<streaming::TranscriptionService>> {
+    LIVE_SERVICE.get_or_init(|| Mutex::new(None))
 }
+
+/// Serialises live-slot loads only, so a live load never holds up the final model.
+static LIVE_WARMUP_LOCK: Mutex<()> = Mutex::new(());
 
 /// Open a live decoder on the loaded streaming model, without waiting.
 ///
-/// `try_lock`: the service lock is held across a whole decode, and the live
-/// worker polls this from a thread that must stay responsive to cancel.
+/// `try_lock`: the live worker polls this from a thread that must stay
+/// responsive to cancel.
 pub(crate) fn open_streaming_decoder() -> Option<Box<dyn live::LiveDecoder>> {
     #[cfg(feature = "parakeet")]
     {
-        let guard = get_service().try_lock()?;
-        match guard.as_ref()? {
-            TranscriptionService::Streaming(service) => Some(Box::new(service.open_stream())),
-            _ => None,
-        }
+        let guard = get_live_service().try_lock()?;
+        Some(Box::new(guard.as_ref()?.open_stream()))
     }
 
     #[cfg(not(feature = "parakeet"))]
     None
+}
+
+/// Drop the live recogniser. Returns whether one was loaded.
+pub fn unload_live_model() -> bool {
+    #[cfg(feature = "parakeet")]
+    {
+        let _serialised = LIVE_WARMUP_LOCK.lock();
+        let dropped = get_live_service().lock().take().is_some();
+        if dropped {
+            tracing::info!("Live words model unloaded");
+        }
+        dropped
+    }
+
+    #[cfg(not(feature = "parakeet"))]
+    false
+}
+
+/// Make the live slot match `transcription.live_words`: load the manifest's
+/// streaming model when on and downloaded, unload it when off.
+///
+/// Never touches the final model. A missing or failing live model only costs the
+/// live words; the final text does not depend on it.
+pub fn sync_live_model() {
+    if !live::live_words_on() {
+        unload_live_model();
+        return;
+    }
+
+    #[cfg(feature = "parakeet")]
+    {
+        let _serialised = LIVE_WARMUP_LOCK.lock();
+        if get_live_service().lock().is_some() {
+            return;
+        }
+        let Some(model) = manifest::streaming_model() else {
+            return;
+        };
+        if !manifest::is_model_downloaded(&model) {
+            tracing::info!("Live words model not downloaded yet, skipping warmup");
+            return;
+        }
+        let dir = manifest::get_model_directory(&model.id);
+        match streaming::TranscriptionService::new(&dir) {
+            Ok(service) => *get_live_service().lock() = Some(service),
+            Err(e) => {
+                tracing::warn!("Live words model failed to load: {e}");
+                telemetry::report_error_with_cause("model_load_failed", e.as_ref());
+            }
+        }
+    }
+}
+
+/// Reconcile the live slot with the saved `live_words` setting.
+///
+/// The Settings window saves through the config store and calls this after,
+/// the way it follows a model change with an explicit init.
+#[tauri::command]
+pub async fn apply_live_words() -> Result<(), Error> {
+    tokio::task::spawn_blocking(sync_live_model)
+        .await
+        .map_err(|e| Error::Other(format!("Live words task failed: {e}")))
 }
 
 fn init_fluidaudio_transcription_unlocked() -> Result<(), Error> {
@@ -289,11 +326,15 @@ fn init_transcription_unlocked(model_path: String) -> Result<(), Error> {
     }
 
     // A streaming model's directory also holds encoder.int8.onnx, so the file
-    // sniff below cannot tell it from Parakeet: route by its manifest entry.
+    // sniff below would load it as Parakeet: it only ever decodes live words.
     if manifest::get_fallback_manifest().models.iter().any(|m| {
         manifest::is_streaming(&m.model_type) && manifest::get_model_directory(&m.id) == path
     }) {
-        return init_streaming_transcription_unlocked(model_path);
+        return Err(format!(
+            "{} is a live words model, not a transcription model",
+            path.display()
+        )
+        .into());
     }
 
     // If it's a directory, check what's inside
@@ -573,7 +614,11 @@ pub fn maybe_unload_idle_model(timeout: Duration) -> UnloadOutcome {
     if !should_unload(last_used, timeout, busy) {
         return UnloadOutcome::NotLoaded;
     }
-    unload_transcription_model()
+    let outcome = unload_transcription_model();
+    if outcome == UnloadOutcome::Unloaded {
+        unload_live_model();
+    }
+    outcome
 }
 
 /// The idle timeout a stored setting means.
@@ -617,24 +662,37 @@ fn selected_model_changed(before: &Option<String>, after: &Option<String>) -> bo
     before != after
 }
 
+/// Whether a settings change needs the loaded models reconciled: the final
+/// model changed, or live words were switched on or off.
+fn models_need_reconciling(
+    before: &crate::config::TranscriptionConfig,
+    after: &crate::config::TranscriptionConfig,
+) -> bool {
+    selected_model_changed(&before.model_id, &after.model_id)
+        || before.live_words != after.live_words
+}
+
 /// Apply a settings patch from an API caller (MCP, HTTP), loading the model it
 /// selects.
 ///
 /// `patch_config` only saves; the Settings window follows its own save with an
-/// explicit init, so it does not come through here. The old engine is unloaded
-/// and the selection warmed on a background thread, once nothing is recording
-/// or transcribing.
+/// explicit init, so it does not come through here. On a background thread,
+/// once nothing is recording or transcribing, a changed final model replaces
+/// the old engine and the live slot is made to match `live_words`.
 pub fn patch_config_applying_model(
     patch: serde_json::Value,
 ) -> Result<crate::config::Config, Error> {
-    let before = crate::config::get_config()?.transcription.model_id;
+    let before = crate::config::get_config()?.transcription;
     let config = crate::config::patch_config(patch)?;
-    if selected_model_changed(&before, &config.transcription.model_id) {
-        std::thread::spawn(|| {
+    if models_need_reconciling(&before, &config.transcription) {
+        let final_changed =
+            selected_model_changed(&before.model_id, &config.transcription.model_id);
+        std::thread::spawn(move || {
             let deadline = Instant::now() + MODEL_SWITCH_WAIT;
             loop {
                 let busy = crate::audio::is_recording() || gate::gate().in_use();
-                if !busy && unload_transcription_model() != UnloadOutcome::Busy {
+                if !busy && (!final_changed || unload_transcription_model() != UnloadOutcome::Busy)
+                {
                     warmup_transcription();
                     return;
                 }
@@ -664,6 +722,13 @@ pub fn patch_config_applying_model(
 /// Records the outcome in [`WARMUP_FAILED`] so the record guard and pipeline can
 /// react immediately when no usable model could be loaded.
 pub fn warmup_transcription() {
+    warmup_final_model();
+    // Its own thread: the final text never waits on the live model's load.
+    std::thread::spawn(sync_live_model);
+}
+
+/// Load the final model, never the live slot: that follows once this one is ready.
+fn warmup_final_model() {
     // Held for the whole attempt: a caller that blocks here finds the model
     // already loaded when it gets in, and returns without loading a second one.
     let _serialised = WARMUP_LOCK.lock();
@@ -813,7 +878,6 @@ pub fn get_transcription_backend() -> Option<String> {
             TranscriptionBackend::Whisper => "whisper".to_string(),
             TranscriptionBackend::Parakeet => "parakeet".to_string(),
             TranscriptionBackend::FluidAudio => "fluidaudio".to_string(),
-            TranscriptionBackend::Streaming => "streaming".to_string(),
         })
     }
 }
@@ -928,6 +992,37 @@ mod tests {
         assert!(!selected_model_changed(&None, &None));
         assert!(selected_model_changed(&a, &b));
         assert!(selected_model_changed(&None, &a));
+    }
+
+    #[test]
+    fn a_live_words_change_reconciles_the_models_like_a_model_change() {
+        let base = crate::config::TranscriptionConfig::default();
+        let live = crate::config::TranscriptionConfig {
+            live_words: true,
+            ..base.clone()
+        };
+        let other = crate::config::TranscriptionConfig {
+            model_id: Some("a".into()),
+            ..base.clone()
+        };
+        assert!(!models_need_reconciling(&base, &base));
+        assert!(models_need_reconciling(&base, &live));
+        assert!(models_need_reconciling(&live, &base));
+        assert!(models_need_reconciling(&base, &other));
+    }
+
+    #[serial_test::serial]
+    #[test]
+    fn the_streaming_model_directory_is_refused_as_a_final_model() {
+        let model = manifest::get_fallback_manifest()
+            .models
+            .into_iter()
+            .find(|m| manifest::is_streaming(&m.model_type))
+            .expect("the manifest has a streaming model");
+        let dir = manifest::get_model_directory(&model.id);
+        let err = init_transcription_unlocked(dir.to_string_lossy().to_string())
+            .expect_err("a streaming model must not load as the final model");
+        assert!(err.to_string().contains("live words"));
     }
 
     /// A timeout of zero would otherwise mean "unload immediately, every tick".

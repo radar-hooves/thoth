@@ -205,9 +205,6 @@ whisper-rs = { version = "0.16", default-features = false, features = ["raw-api"
 mockito = "1"
 serial_test = "4"
 
-[target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"
-
 # Debug info stays in the objects' side files, where a debugger reads it, rather
 # than in every linked binary. Each test binary links the 441 MB library rlib;
 # with the debug info inside, eight links at once outran a 6 GB CI runner.

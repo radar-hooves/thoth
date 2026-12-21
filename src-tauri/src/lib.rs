@@ -504,6 +504,7 @@ pub fn run() {
                 transcription::filter_transcription,
                 transcription::set_selected_model_id,
                 transcription::init_fluidaudio_transcription,
+                transcription::apply_live_words,
                 transcription::download::check_model_downloaded,
                 transcription::download::get_download_progress,
                 transcription::download::download_model,

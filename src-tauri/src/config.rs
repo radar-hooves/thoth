@@ -229,9 +229,15 @@ pub enum TypingTool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TranscriptionConfig {
-    /// Selected model ID (e.g., "ggml-large-v3-turbo", "parakeet-tdt-0.6b-v2-int8")
-    /// If None, uses the recommended model from the manifest
+    /// The model that transcribes the saved recording (e.g., "ggml-large-v3-turbo",
+    /// "parakeet-tdt-0.6b-v2-int8"). If None, uses the recommended model from
+    /// the manifest. Never a streaming model: see [`normalise_live_selection`].
     pub model_id: Option<String>,
+    /// Show words in the recording indicator while speaking, decoded by the
+    /// manifest's streaming model. Display only: the final text always comes
+    /// from `model_id` over the saved recording.
+    #[serde(default)]
+    pub live_words: bool,
     /// Whether to automatically copy transcription to clipboard
     pub auto_copy: bool,
     /// Whether to automatically paste transcription at cursor
@@ -303,6 +309,7 @@ impl Default for TranscriptionConfig {
     fn default() -> Self {
         Self {
             model_id: None,
+            live_words: false,
             auto_copy: false,
             auto_paste: true,
             add_leading_space: false,
@@ -766,12 +773,35 @@ fn load_from_disk() -> Result<Config, String> {
     // nothing: it is called from tests with a synthetic config, and a write
     // there lands on the user's own settings file.
     let version = config.version;
-    let migrated = migrate_config(config)?;
+    let mut migrated = migrate_config(config)?;
+    let normalised = normalise_live_selection(&mut migrated.transcription);
     if migrated.version != version {
         save_to_disk(&migrated)?;
+    } else if normalised && migrated.version <= CURRENT_VERSION {
+        // Not fatal: the in-memory config is already right, and the next
+        // successful save writes it.
+        let _ = save_to_disk(&migrated);
     }
 
     Ok(migrated)
+}
+
+/// Move a streaming model id out of `model_id` and into `live_words`.
+///
+/// Releases before live words had the streaming model selected as THE model.
+/// Every config that enters the process passes through here: [`load_from_disk`]
+/// for the file, [`patch_config`] for every write, which covers the Settings
+/// window, MCP and HTTP alike. Returns whether it changed anything.
+fn normalise_live_selection(config: &mut TranscriptionConfig) -> bool {
+    let streams = config
+        .model_id
+        .as_deref()
+        .is_some_and(crate::transcription::manifest::is_streaming_model_id);
+    if streams {
+        config.model_id = None;
+        config.live_words = true;
+    }
+    streams
 }
 
 /// Save configuration to disk
@@ -920,6 +950,7 @@ pub fn patch_config(patch: serde_json::Value) -> Result<Config, Error> {
     let mut next: Config =
         serde_json::from_value(doc).map_err(|e| Error::InvalidPatch(e.to_string()))?;
     next.version = CURRENT_VERSION;
+    normalise_live_selection(&mut next.transcription);
 
     save_to_disk(&next)?;
     *cached = next.clone();
@@ -1449,6 +1480,7 @@ mod tests {
             },
             transcription: TranscriptionConfig {
                 model_id: Some("test-model".to_string()),
+                live_words: true,
                 auto_copy: false,
                 auto_paste: true,
                 add_leading_space: true,
@@ -1928,6 +1960,73 @@ mod tests {
         assert_eq!(out.shortcuts.toggle_recording_alt, default_alt);
     }
 
+    const STREAMING_ID: &str = "nemotron-speech-streaming-en-0.6b-560ms-int8";
+
+    #[test]
+    fn config_without_live_words_reads_off_and_on_is_kept() {
+        let old: TranscriptionConfig = serde_json::from_str(r#"{"auto_copy": true}"#).unwrap();
+        assert!(!old.live_words);
+
+        let on: TranscriptionConfig = serde_json::from_str(r#"{"live_words": true}"#).unwrap();
+        assert!(on.live_words);
+    }
+
+    #[test]
+    fn only_a_streaming_model_id_is_moved_to_live_words() {
+        let mut other = TranscriptionConfig {
+            model_id: Some("ggml-large-v3-turbo".into()),
+            ..TranscriptionConfig::default()
+        };
+        assert!(!normalise_live_selection(&mut other));
+        assert_eq!(other.model_id.as_deref(), Some("ggml-large-v3-turbo"));
+        assert!(!other.live_words);
+
+        let mut streaming = TranscriptionConfig {
+            model_id: Some(STREAMING_ID.into()),
+            ..TranscriptionConfig::default()
+        };
+        assert!(normalise_live_selection(&mut streaming));
+        assert_eq!(streaming.model_id, None);
+        assert!(streaming.live_words);
+    }
+
+    #[serial_test::serial]
+    #[test]
+    fn a_config_file_selecting_the_streaming_model_loads_as_live_words() {
+        let _guard = CONFIG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _dir = with_temp_data_dir();
+        let mut on_disk = serde_json::to_value(Config::default()).unwrap();
+        on_disk["transcription"]["model_id"] = serde_json::json!(STREAMING_ID);
+        fs::write(get_config_path(), on_disk.to_string()).unwrap();
+
+        let loaded = load_from_disk().unwrap();
+        assert_eq!(loaded.transcription.model_id, None);
+        assert!(loaded.transcription.live_words);
+
+        let rewritten: Config =
+            serde_json::from_str(&fs::read_to_string(get_config_path()).unwrap()).unwrap();
+        assert_eq!(rewritten.transcription.model_id, None);
+        assert!(rewritten.transcription.live_words);
+    }
+
+    #[serial_test::serial]
+    #[test]
+    fn a_patch_selecting_the_streaming_model_turns_live_words_on() {
+        let _guard = CONFIG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _dir = with_temp_data_dir();
+        *get_config_instance().write() = Config::default();
+
+        let out = patch_config(serde_json::json!({ "transcription": { "modelId": STREAMING_ID } }))
+            .unwrap();
+        assert_eq!(out.transcription.model_id, None);
+        assert!(out.transcription.live_words);
+        assert_eq!(get_config().unwrap().transcription.model_id, None);
+        let saved: Config =
+            serde_json::from_str(&fs::read_to_string(get_config_path()).unwrap()).unwrap();
+        assert_eq!(saved.transcription.model_id, None);
+        assert!(saved.transcription.live_words);
+    }
+
     #[serial_test::serial]
     #[test]
     fn a_patch_reports_an_integrations_change_and_rejects_a_bad_value() {
@@ -1971,6 +2070,7 @@ mod tests {
             },
             transcription: TranscriptionConfig {
                 model_id: Some("ggml-small".into()),
+                live_words: true,
                 auto_copy: true,
                 auto_paste: false,
                 add_leading_space: true,

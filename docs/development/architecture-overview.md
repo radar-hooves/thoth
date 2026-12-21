@@ -82,7 +82,7 @@ The backend is organised into focused modules in `src-tauri/src/`:
 | `whisper.rs`  | whisper.cpp integration with Metal GPU acceleration (primary) |
 | `parakeet.rs` | Sherpa-ONNX with Parakeet models (fallback)                   |
 | `streaming.rs` | Sherpa-ONNX online transducer (Nemotron Speech Streaming)    |
-| `live.rs`     | Live dictation session: capture tap, live text, final choice  |
+| `live.rs`     | Live words session: capture tap, settled and draft text       |
 | `manifest.rs` | Model manifest fetching and management                        |
 | `download.rs` | Model download with progress tracking                         |
 | `filter.rs`   | Output filtering (whitespace, punctuation, voice commands)    |

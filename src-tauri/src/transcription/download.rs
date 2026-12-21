@@ -256,6 +256,9 @@ pub async fn download_model(app: AppHandle, model_id: Option<String>) -> Result<
                 }
                 app.emit("model-download-complete", &model_id)
                     .map_err(|e| e.to_string())?;
+                if super::manifest::is_streaming(&model.model_type) {
+                    std::thread::spawn(super::sync_live_model);
+                }
                 Ok(())
             }
             Err(e) => {

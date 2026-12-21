@@ -188,8 +188,8 @@ static PIPELINE_RUNNING: AtomicBool = AtomicBool::new(false);
 /// Used by get_pipeline_state to distinguish Recording vs Transcribing vs Idle.
 static PROCESSING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// The live dictation session of the recording in progress, if the selected
-/// model streams. Taken by stop (handed to processing) or dropped by cancel.
+/// The live words session of the recording in progress, when live words are on.
+/// Cancelled by stop and by cancel; it never feeds the final text.
 static LIVE_SESSION: parking_lot::Mutex<Option<transcription::live::LiveSession>> =
     parking_lot::Mutex::new(None);
 
@@ -319,7 +319,7 @@ pub fn pipeline_start_recording(app: AppHandle) -> Result<String, Error> {
         emit_progress(&app, PipelineState::Recording, "Recording audio...");
 
         tracing::info!("Pipeline: Calling audio::start_recording");
-        let (session, feed) = match transcription::live::start_for_selected_model(app.clone()) {
+        let (session, feed) = match transcription::live::start_if_enabled(app.clone()) {
             Some((session, feed)) => (Some(session), Some(feed)),
             None => (None, None),
         };
@@ -518,11 +518,14 @@ pub async fn pipeline_stop_and_process(
         tracing::warn!("Pipeline: Failed to hide recording indicator: {}", e);
     }
 
+    // The live words end here, never awaited: the final text is the selected
+    // model's pass over the saved recording.
+    drop(LIVE_SESSION.lock().take());
+
     // Stop recording — releases the capture lock so a new recording can start.
     let audio_path = match crate::audio::stop_recording() {
         Ok(path) => path,
         Err(e) => {
-            drop(LIVE_SESSION.lock().take());
             emit_progress(
                 &app,
                 PipelineState::Failed,
@@ -533,10 +536,6 @@ pub async fn pipeline_stop_and_process(
             return Err(e);
         }
     };
-
-    // Taken before PIPELINE_RUNNING is released: a fast re-press must not find,
-    // or overwrite, this recording's session.
-    let live = LIVE_SESSION.lock().take();
 
     // Capture has stopped — release PIPELINE_RUNNING so a new recording can start
     // immediately while this task processes.
@@ -575,7 +574,7 @@ pub async fn pipeline_stop_and_process(
             // Transcribing, leaving the UI stuck on "Processing" forever.
             let result = {
                 let _processing_guard = ProcessingGuard::new();
-                process_audio(&app, &audio_path, &config, live).await
+                process_audio(&app, &audio_path, &config).await
             };
             match &result {
                 Ok(r) => {
@@ -757,27 +756,13 @@ async fn run_transcription_pipeline(
     app: &AppHandle,
     audio_path: &str,
     config: &PipelineConfig,
-    live: Option<transcription::live::LiveSession>,
 ) -> Result<TranscriptionPipelineOutput, String> {
     let transcription_model_name = get_transcription_model_name();
-
-    // The live session already holds the final text. Finished before any model
-    // wait: an idle unload after stop must not make a finished dictation wait
-    // for a reload. `None` falls back to the saved WAV below.
-    let live_text = match live {
-        Some(session) => tokio::task::spawn_blocking(move || session.finish())
-            .await
-            .unwrap_or_else(|e| {
-                tracing::warn!("Pipeline: live session task failed: {}", e);
-                None
-            }),
-        None => None,
-    };
 
     // 1. Transcribe (with timing)
     // Wait for the model to finish loading if eager background load is in progress.
     tracing::info!("Pipeline: Starting transcription of {}", audio_path);
-    if live_text.is_none() && !transcription::is_transcription_ready() {
+    if !transcription::is_transcription_ready() {
         emit_progress(
             app,
             PipelineState::Transcribing,
@@ -843,23 +828,20 @@ async fn run_transcription_pipeline(
         "transcription",
         engine = %transcription_model_name.as_deref().unwrap_or("unknown"),
     );
-    let raw_text = match live_text {
-        Some(text) => text,
-        None => tokio::task::spawn_blocking(move || {
-            transcribe_span.in_scope(|| transcription::transcribe_file(audio_path_owned))
-        })
-        .await
-        .map_err(|e| {
-            telemetry::report_error_with_cause("transcription_failed", &e);
-            tracing::error!(target: TELEMETRY_TARGET, error = %e, "transcription_failed");
-            format!("Transcription task panicked: {}", e)
-        })?
-        .map_err(|e| {
-            telemetry::report_error_with_cause("transcription_failed", &e);
-            tracing::error!(target: TELEMETRY_TARGET, error = %e, "transcription_failed");
-            e.to_string()
-        })?,
-    };
+    let raw_text = tokio::task::spawn_blocking(move || {
+        transcribe_span.in_scope(|| transcription::transcribe_file(audio_path_owned))
+    })
+    .await
+    .map_err(|e| {
+        telemetry::report_error_with_cause("transcription_failed", &e);
+        tracing::error!(target: TELEMETRY_TARGET, error = %e, "transcription_failed");
+        format!("Transcription task panicked: {}", e)
+    })?
+    .map_err(|e| {
+        telemetry::report_error_with_cause("transcription_failed", &e);
+        tracing::error!(target: TELEMETRY_TARGET, error = %e, "transcription_failed");
+        e.to_string()
+    })?;
     let transcription_duration_seconds = transcription_start.elapsed().as_secs_f64();
 
     tracing::info!(
@@ -1018,14 +1000,13 @@ async fn process_audio(
     app: &AppHandle,
     audio_path: &str,
     config: &PipelineConfig,
-    live: Option<transcription::live::LiveSession>,
 ) -> Result<PipelineResult, String> {
     let duration_seconds = get_audio_duration(audio_path);
     let span = tracing::Span::current();
     span.record("audio_seconds", duration_seconds.unwrap_or(0.0));
 
     // Run core transcription pipeline (transcribe + filter + enhance)
-    let output = match run_transcription_pipeline(app, audio_path, config, live).await {
+    let output = match run_transcription_pipeline(app, audio_path, config).await {
         Ok(output) => output,
         Err(e) => {
             span.record("ok", false);
@@ -1381,7 +1362,7 @@ pub async fn pipeline_transcribe_file(
         tracing::info!("Pipeline: Decoded to {}", wav_path);
 
         // Run the standard processing pipeline
-        let result = process_audio(&app, &wav_path, &config, None).await;
+        let result = process_audio(&app, &wav_path, &config).await;
 
         // Emit completion event
         match &result {
@@ -1467,7 +1448,7 @@ pub async fn pipeline_retranscribe(
         config.auto_paste = false;
 
         // Run the core transcription pipeline
-        let output = run_transcription_pipeline(&app, audio_path, &config, None).await?;
+        let output = run_transcription_pipeline(&app, audio_path, &config).await?;
 
         // Read-modify-write: update only the fields that changed
         let mut updated = existing;

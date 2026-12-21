@@ -222,7 +222,7 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
     // A streaming model shows its words live: a wider window at the Pill's
     // place, told to the page as "live". Display only; the configured style
     // is untouched.
-    let live = crate::transcription::manifest::selected_model_streams();
+    let live = crate::transcription::live::live_words_on();
     let (style, (w, h)) = if live {
         (IndicatorStyle::Pill, (LIVE_WIDTH, LIVE_HEIGHT))
     } else {

@@ -665,9 +665,6 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_secs(5));
                 Some(String::new())
             }
-            fn finish(&mut self) -> Option<String> {
-                Some(String::new())
-            }
         }
 
         let dir = tempdir().unwrap();
@@ -692,6 +689,117 @@ mod tests {
             started.elapsed()
         );
         session.cancel();
+    }
+
+    /// Two-pass latency on real audio, in real time: live words from the real
+    /// streaming model while the writer runs, then the final pass on the saved
+    /// WAV the way the pipeline runs it, including post-processing.
+    ///
+    /// `THOTH_LIVE_BENCH_DIR=<dir of audio files> cargo test --release --lib
+    /// two_pass_latency -- --ignored --nocapture`. Reads the streaming model
+    /// from the real data directory and runs everything else against an empty
+    /// temporary one, so the user's config and models are never written.
+    #[cfg(feature = "parakeet")]
+    #[test]
+    #[ignore]
+    #[serial_test::serial]
+    fn two_pass_latency() {
+        use crate::transcription::live::{LiveDecoder, LiveSession, LiveText};
+        use crate::transcription::{manifest, streaming};
+        use std::time::{Duration, Instant};
+
+        let dir = std::env::var("THOTH_LIVE_BENCH_DIR").expect("THOTH_LIVE_BENCH_DIR");
+        let model = manifest::streaming_model().expect("manifest has a streaming model");
+        let model_dir = manifest::get_model_directory(&model.id);
+        let service = Arc::new(streaming::TranscriptionService::new(&model_dir).unwrap());
+
+        let data = tempdir().unwrap();
+        // SAFETY: only `#[serial]` tests touch THOTH_DATA_DIR.
+        unsafe { std::env::set_var("THOTH_DATA_DIR", data.path()) };
+        crate::transcription::warmup_transcription();
+        let backend = crate::transcription::get_transcription_backend()
+            .expect("the final model must load for this measurement");
+        let config = crate::pipeline::effective_pipeline_config().unwrap();
+
+        let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_file())
+            .collect();
+        files.sort();
+        println!("final backend: {backend}; live model: {}", model.id);
+
+        for file in files {
+            let wav = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+            crate::audio::decode::decode_audio_to_wav(
+                &file,
+                wav.path(),
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            let (pcm, _) = crate::audio::wav::read_mono_f32(wav.path()).unwrap();
+
+            let first_live: Arc<parking_lot::Mutex<Option<Instant>>> =
+                Arc::new(parking_lot::Mutex::new(None));
+            let sink = first_live.clone();
+            let emit = move |t: &LiveText| {
+                if !(t.settled.is_empty() && t.draft.is_empty()) {
+                    sink.lock().get_or_insert_with(Instant::now);
+                }
+            };
+            let opener = service.clone();
+            let (session, feed) = LiveSession::spawn(
+                Box::new(move || Some(Box::new(opener.open_stream()) as Box<dyn LiveDecoder>)),
+                emit,
+            )
+            .unwrap();
+
+            let saved = data.path().join("bench.wav");
+            let (tx, rx) = crossbeam_channel::unbounded::<RecordingMsg>();
+            let writer_path = saved.clone();
+            let writer = std::thread::spawn(move || {
+                write_audio_to_file(rx, &writer_path, 16_000, 1, Some(feed))
+            });
+
+            let block = 512;
+            let start = Instant::now();
+            for (i, chunk) in pcm.chunks(block).enumerate() {
+                let due = start + Duration::from_micros((i * block) as u64 * 1_000_000 / 16_000);
+                if let Some(wait) = due.checked_duration_since(Instant::now()) {
+                    std::thread::sleep(wait);
+                }
+                tx.send(RecordingMsg::Samples(chunk.to_vec())).unwrap();
+            }
+
+            let released = Instant::now();
+            session.cancel();
+            tx.send(RecordingMsg::Stop).unwrap();
+            writer.join().unwrap().unwrap();
+            let writer_done = released.elapsed();
+            let raw =
+                crate::transcription::transcribe_file(saved.to_string_lossy().to_string()).unwrap();
+            let transcribed = released.elapsed();
+            let text = crate::pipeline::apply_text_post_processing(raw, &config).unwrap();
+            let release_to_final = released.elapsed();
+
+            let first_ms = first_live
+                .lock()
+                .map(|t| t.duration_since(start).as_millis().to_string())
+                .unwrap_or_else(|| "none".into());
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let last_six = words[words.len().saturating_sub(6)..].join(" ");
+            println!(
+                "{}: audio {:.1} s, first live words {first_ms} ms, release to final {} ms (writer {} ms, final pass {} ms, post-processing {} ms), final {} chars, ends \"{}\"",
+                file.file_name().unwrap().to_string_lossy(),
+                pcm.len() as f64 / 16_000.0,
+                release_to_final.as_millis(),
+                writer_done.as_millis(),
+                (transcribed - writer_done).as_millis(),
+                (release_to_final - transcribed).as_millis(),
+                text.chars().count(),
+                last_six,
+            );
+        }
     }
 
     /// Stand-in for the writer's several `?` paths: it starts the gate, then

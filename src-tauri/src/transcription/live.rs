@@ -1,5 +1,6 @@
-//! Live dictation: a streaming recogniser decodes while the user is still
-//! speaking and the indicator shows the words as they arrive.
+//! Live words: a streaming recogniser decodes while the user is still speaking
+//! and the indicator shows the words as they arrive. Display only: the final
+//! text is the selected model's pass over the saved recording.
 //!
 //! The capture writer thread feeds 16 kHz mono samples through a [`LiveFeed`];
 //! one worker thread decodes them. The writer never waits on the worker.
@@ -8,11 +9,10 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use serde::Serialize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// Audio, in 16 kHz samples, that may wait for the worker before the session
-/// gives up and the dictation falls back to the saved WAV.
+/// stops taking more.
 const MAX_QUEUED_SAMPLES: usize = 5 * 60 * 16_000;
 
 /// Audio time a hypothesis must stay unchanged before it counts as settled.
@@ -37,8 +37,6 @@ pub trait LiveDecoder: Send {
     /// Feed samples, decode what is ready and return the trimmed hypothesis.
     /// `None` means the decoder failed.
     fn step(&mut self, samples: &[f32]) -> Option<String>;
-    /// Mark the end of input, decode the rest and return the trimmed final.
-    fn finish(&mut self) -> Option<String>;
 }
 
 /// Tries to open a decoder without blocking; `None` while no recogniser is ready.
@@ -83,21 +81,6 @@ pub fn settle(prev: Settle, heard: &str, audio_ms: u64, quiet_ms: u64) -> Settle
     prev
 }
 
-/// The text a dictation uses once input has ended, or `None` to fall back to
-/// the whole-file transcription.
-pub fn choose_final(failed: bool, overflowed: bool, heard: &str, state: &Settle) -> Option<String> {
-    if failed || overflowed {
-        return None;
-    }
-    if heard.starts_with(&state.settled) {
-        Some(heard.to_string())
-    } else if !state.settled.is_empty() {
-        Some(format!("{}{}", state.settled, state.draft))
-    } else {
-        Some(heard.to_string())
-    }
-}
-
 struct Shared {
     queued: AtomicUsize,
     overflowed: AtomicBool,
@@ -140,14 +123,13 @@ impl LiveFeed {
 /// A running live decode. Dropping it cancels the worker.
 pub struct LiveSession {
     shared: Arc<Shared>,
-    handle: Option<JoinHandle<Option<String>>>,
 }
 
 impl LiveSession {
     /// Start the worker. Returns at once; the worker finds its own recogniser.
     ///
-    /// The session keeps no sender: the worker sees end of input when the
-    /// capture writer drops its feed.
+    /// The session keeps no sender: the worker ends when the capture writer
+    /// drops its feed, or when the session is cancelled.
     pub fn spawn(
         source: DecoderSource,
         emit: impl Fn(&LiveText) + Send + 'static,
@@ -159,24 +141,15 @@ impl LiveSession {
             cancelled: AtomicBool::new(false),
         });
         let worker_shared = shared.clone();
-        let handle = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("live-dictation".into())
             .spawn(move || Worker::new(rx, worker_shared, source, emit).run())?;
         Ok((
             Self {
                 shared: shared.clone(),
-                handle: Some(handle),
             },
             LiveFeed { tx, shared },
         ))
-    }
-
-    /// Wait for the worker to drain the queue and return the final text, or
-    /// `None` when the dictation must use the saved WAV instead.
-    ///
-    /// Call after the capture writer has stopped, so no feed is left sending.
-    pub fn finish(mut self) -> Option<String> {
-        self.handle.take()?.join().ok().flatten()
     }
 
     /// Stop without decoding further. Does not wait for the worker.
@@ -185,9 +158,7 @@ impl LiveSession {
 
 impl Drop for LiveSession {
     fn drop(&mut self) {
-        if self.handle.is_some() {
-            self.shared.cancelled.store(true, Ordering::Relaxed);
-        }
+        self.shared.cancelled.store(true, Ordering::Relaxed);
     }
 }
 
@@ -224,28 +195,19 @@ impl<E: Fn(&LiveText)> Worker<E> {
         self.shared.cancelled.load(Ordering::Relaxed)
     }
 
-    fn run(mut self) -> Option<String> {
+    fn run(mut self) {
         (self.emit)(&self.shown);
         loop {
             if self.cancelled() {
-                return None;
+                return;
             }
             self.ensure_decoder();
             match self.rx.recv_timeout(POLL) {
                 Ok(chunk) => self.accept(chunk),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
             }
         }
-        self.ensure_decoder();
-        if self.cancelled() {
-            return None;
-        }
-        let decoder = self.decoder.as_mut()?;
-        let heard = if self.failed { None } else { decoder.finish() };
-        let heard = heard?;
-        let overflowed = self.shared.overflowed.load(Ordering::Relaxed);
-        choose_final(self.failed, overflowed, &heard, &self.state)
     }
 
     fn ensure_decoder(&mut self) {
@@ -308,15 +270,23 @@ impl<E: Fn(&LiveText)> Worker<E> {
     }
 }
 
-/// Start a live session for the selected streaming model, emitting its text to
-/// the recording indicator. `None` when the selected model does not stream.
-pub fn start_for_selected_model(app: tauri::AppHandle) -> Option<(LiveSession, LiveFeed)> {
-    if !super::manifest::selected_model_streams() {
+/// Whether live words are switched on. The one answer, read by the pipeline
+/// and the recording indicator.
+///
+/// Reads config only, never a model lock: recording start is timing-sensitive.
+pub fn live_words_on() -> bool {
+    crate::config::get_config().is_ok_and(|c| c.transcription.live_words)
+}
+
+/// Start a live session emitting its text to the recording indicator.
+/// `None` when live words are off.
+pub fn start_if_enabled(app: tauri::AppHandle) -> Option<(LiveSession, LiveFeed)> {
+    if !live_words_on() {
         return None;
     }
     let emit = move |text: &LiveText| emit_to_indicator(&app, text);
     LiveSession::spawn(Box::new(super::open_streaming_decoder), emit)
-        .map_err(|e| tracing::warn!("Live dictation worker failed to start: {e}"))
+        .map_err(|e| tracing::warn!("Live words worker failed to start: {e}"))
         .ok()
 }
 
@@ -391,40 +361,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn final_prefers_the_heard_text_when_it_extends_the_settled() {
-        let st = fold(&[("hello", 100), ("hello", 1000)]);
-        assert_eq!(
-            choose_final(false, false, "hello world", &st).as_deref(),
-            Some("hello world")
-        );
-    }
-
-    #[test]
-    fn final_keeps_settled_text_when_the_final_diverges() {
-        let st = fold(&[("hello", 100), ("hello", 1000), ("hello wide", 1200)]);
-        assert_eq!(
-            choose_final(false, false, "yellow world", &st).as_deref(),
-            Some("hello wide")
-        );
-    }
-
-    #[test]
-    fn final_uses_the_heard_text_when_nothing_settled() {
-        assert_eq!(
-            choose_final(false, false, "yellow", &Settle::default()).as_deref(),
-            Some("yellow")
-        );
-    }
-
-    #[test]
-    fn failure_and_overflow_have_no_final() {
-        let st = Settle::default();
-        assert_eq!(choose_final(true, false, "a", &st), None);
-        assert_eq!(choose_final(false, true, "a", &st), None);
-    }
-
-    /// Hears one more word per chunk fed; the final adds a closing word.
+    /// Hears one more word per chunk fed.
     struct Fake {
         words: Vec<&'static str>,
         steps: usize,
@@ -448,9 +385,6 @@ mod tests {
             std::thread::sleep(self.delay);
             self.steps += 1;
             Some(self.words[..self.steps.min(self.words.len() - 1)].join(" "))
-        }
-        fn finish(&mut self) -> Option<String> {
-            Some(self.words.join(" "))
         }
     }
 
@@ -477,20 +411,30 @@ mod tests {
         flag.load(Ordering::SeqCst)
     }
 
+    fn wait_for_events(log: &Mutex<Vec<LiveText>>, n: usize) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while log.lock().len() < n && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn drafts(log: &Mutex<Vec<LiveText>>) -> Vec<String> {
+        log.lock().iter().map(|t| t.draft.clone()).collect()
+    }
+
     #[test]
-    fn chunks_stream_to_live_events_then_the_final() {
+    fn chunks_stream_to_live_events() {
         let (log, emit) = collector();
         let dropped = Arc::new(AtomicBool::new(false));
-        let d = dropped.clone();
-        let mut once = Some(Fake::boxed(&["one", "two", "three"], d));
-        let (session, feed) = LiveSession::spawn(Box::new(move || once.take()), emit).unwrap();
+        let mut once = Some(Fake::boxed(&["one", "two", "three"], dropped.clone()));
+        let (_session, feed) = LiveSession::spawn(Box::new(move || once.take()), emit).unwrap();
         for _ in 0..3 {
             feed.send(&[0; 160]);
         }
+        wait_for_events(&log, 3);
+        assert_eq!(drafts(&log), ["", "one", "one two"]);
         drop(feed);
-        assert_eq!(session.finish().as_deref(), Some("one two three"));
-        let drafts: Vec<String> = log.lock().iter().map(|t| t.draft.clone()).collect();
-        assert_eq!(drafts, ["", "one", "one two"]);
+        assert!(wait_for(&dropped), "end of input must end the worker");
     }
 
     #[test]
@@ -500,7 +444,7 @@ mod tests {
         let ready = Arc::new(AtomicBool::new(false));
         let gate = ready.clone();
         let mut decoder = Some(Fake::boxed(&["a", "b", "c"], dropped));
-        let (session, feed) = LiveSession::spawn(
+        let (_session, feed) = LiveSession::spawn(
             Box::new(move || {
                 if gate.load(Ordering::SeqCst) {
                     decoder.take()
@@ -516,22 +460,22 @@ mod tests {
         std::thread::sleep(Duration::from_millis(120));
         assert_eq!(log.lock().len(), 1, "only the empty start event so far");
         ready.store(true, Ordering::SeqCst);
-        drop(feed);
-        assert_eq!(session.finish().as_deref(), Some("a b c"));
-        let drafts: Vec<String> = log.lock().iter().map(|t| t.draft.clone()).collect();
-        assert_eq!(drafts, ["", "a", "a b"]);
+        wait_for_events(&log, 3);
+        assert_eq!(drafts(&log), ["", "a", "a b"]);
     }
 
     #[test]
-    fn overflow_has_no_final() {
+    fn overflow_drops_further_audio() {
         let (_log, emit) = collector();
-        let dropped = Arc::new(AtomicBool::new(false));
-        let mut once = Some(Fake::boxed(&["x", "y"], dropped));
-        let (session, feed) = LiveSession::spawn(Box::new(move || once.take()), emit).unwrap();
-        feed.send(&[0; 160]);
+        let (_session, feed) = LiveSession::spawn(Box::new(|| None), emit).unwrap();
         feed.send(&vec![0; MAX_QUEUED_SAMPLES]);
-        drop(feed);
-        assert_eq!(session.finish(), None);
+        assert!(!feed.shared.overflowed.load(Ordering::Relaxed));
+        feed.send(&[0; 160]);
+        assert!(feed.shared.overflowed.load(Ordering::Relaxed));
+        assert_eq!(
+            feed.shared.queued.load(Ordering::Relaxed),
+            MAX_QUEUED_SAMPLES
+        );
     }
 
     #[test]
@@ -551,31 +495,21 @@ mod tests {
     }
 
     #[test]
-    fn finish_before_a_recogniser_is_ready_has_no_final() {
-        let (_log, emit) = collector();
-        let (session, feed) = LiveSession::spawn(Box::new(|| None), emit).unwrap();
-        feed.send(&[0; 160]);
-        drop(feed);
-        assert_eq!(session.finish(), None);
-    }
-
-    #[test]
-    fn a_failing_decoder_has_no_final() {
+    fn a_failing_decoder_stops_the_text_and_drains_the_queue() {
         struct Broken;
         impl LiveDecoder for Broken {
             fn step(&mut self, _: &[f32]) -> Option<String> {
                 None
             }
-            fn finish(&mut self) -> Option<String> {
-                Some("late".into())
-            }
         }
-        let (_log, emit) = collector();
+        let (log, emit) = collector();
         let mut once: Option<Box<dyn LiveDecoder>> = Some(Box::new(Broken));
-        let (session, feed) = LiveSession::spawn(Box::new(move || once.take()), emit).unwrap();
+        let (_session, feed) = LiveSession::spawn(Box::new(move || once.take()), emit).unwrap();
         feed.send(&[0; 160]);
-        drop(feed);
-        assert_eq!(session.finish(), None);
+        feed.send(&[0; 160]);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(drafts(&log), [""]);
+        assert_eq!(feed.shared.queued.load(Ordering::Relaxed), 0);
     }
 
     /// The capture writer must never wait on the worker, however slow it is.
