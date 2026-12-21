@@ -21,6 +21,19 @@ const QUIET_MS: u64 = 800;
 /// How often the worker retries for a recogniser, and re-checks for cancel.
 const POLL: Duration = Duration::from_millis(50);
 
+/// How an attempt to insert the final text through the input method ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Commit {
+    /// The input method confirmed the insertion.
+    Inserted,
+    /// Nothing was inserted: no input method, no client, or it said no. The
+    /// caller may insert by another route.
+    Refused,
+    /// No answer in time. The input method may have inserted the text already,
+    /// so the caller must not insert it again.
+    Unknown,
+}
+
 /// What the text cursor shows: text the model has committed to, then the
 /// still-changing tail.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -285,15 +298,14 @@ pub struct LiveOutput {
 }
 
 impl LiveOutput {
-    /// Insert the final text in place of the live words. True when the input
-    /// method confirms it; false means the caller inserts it another way.
-    pub async fn commit(&self, text: &str) -> bool {
+    /// Insert the final text in place of the live words.
+    pub(crate) async fn commit(&self, text: &str) -> Commit {
         #[cfg(target_os = "macos")]
         if let Some(dictation) = &self.dictation {
             return dictation.commit(text).await;
         }
         let _ = text;
-        false
+        Commit::Refused
     }
 
     /// Take the input method over; the recording has started. Never waits.

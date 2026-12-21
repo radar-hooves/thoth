@@ -15,6 +15,7 @@ use crate::database;
 use crate::enhancement;
 use crate::error::Error;
 use crate::transcription;
+use crate::transcription::live::Commit;
 use crate::tray;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -1079,9 +1080,17 @@ async fn process_audio(
 
         // With live words on, the provisional words are marked at the cursor
         // and the input method replaces them with the final text: no paste, so
-        // no clipboard to save or restore. Anything else falls back to paste.
-        let inserted_by_input_method = config.auto_paste && live_output.commit(&insert_text).await;
-        let paste_by_clipboard = config.auto_paste && !inserted_by_input_method;
+        // no clipboard to save or restore. When it refuses, the paste route
+        // follows. When it does not answer in time it may have inserted already,
+        // so nothing is inserted again: the text is left on the clipboard.
+        let committed = if config.auto_paste {
+            live_output.commit(&insert_text).await
+        } else {
+            Commit::Refused
+        };
+        let inserted_by_input_method = committed == Commit::Inserted;
+        let input_method_unsure = committed == Commit::Unknown;
+        let paste_by_clipboard = config.auto_paste && committed == Commit::Refused;
         let uses_clipboard_paste = paste_by_clipboard && config.insertion_method != "typing";
 
         // Save the user's original clipboard BEFORE any modification.
@@ -1117,6 +1126,29 @@ async fn process_audio(
             }
             span.record("insertion_method", "input_method");
             span.record("insertion_ok", true);
+        } else if input_method_unsure {
+            tracing::warn!("Pipeline: Input method did not confirm the insertion; not pasting");
+            telemetry::report_error("insertion_failed");
+            tracing::warn!(
+                target: TELEMETRY_TARGET,
+                method = "input_method",
+                ok = false,
+                "insertion_complete"
+            );
+            insertion_failed = true;
+            if let Err(e) = clipboard::copy_transcription(app, &insert_text) {
+                tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
+            }
+            let paste_key = "Cmd+V";
+            let advisory = format!(
+                "Thoth could not confirm the transcription reached your cursor.\n\nIf it is \
+                 not there, it is on your clipboard — press {paste_key} to paste it."
+            );
+            if let Err(emit_err) = app.emit("text-insertion-failed", advisory) {
+                tracing::warn!("Failed to emit text-insertion-failed event: {emit_err}");
+            }
+            span.record("insertion_method", "input_method");
+            span.record("insertion_ok", false);
         } else if config.auto_paste {
             tracing::debug!("Pipeline: Pasting text...");
             // The paste writes into the field a later dictation may be marking

@@ -9,7 +9,7 @@
 mod hub;
 mod tis;
 
-use crate::transcription::live::LiveText;
+use crate::transcription::live::{Commit, LiveText};
 use hub::Hub;
 use parking_lot::Mutex;
 use std::io;
@@ -79,8 +79,17 @@ fn socket_path(home: &Path, bundle: &Path) -> Option<PathBuf> {
     info_string(bundle, "ThothLiveSocket").map(|relative| home.join(relative))
 }
 
-fn needs_install(bundled: &str, installed: Option<&str>) -> bool {
-    installed != Some(bundled)
+/// The files that decide what the input method is: its program and its
+/// Info.plist. A different version, certificate or build changes one of them.
+const IDENTITY_FILES: [&str; 2] = ["Contents/MacOS/ThothLive", "Contents/Info.plist"];
+
+fn same_bundle(a: &Path, b: &Path) -> bool {
+    IDENTITY_FILES.iter().all(|file| {
+        matches!(
+            (std::fs::read(a.join(file)), std::fs::read(b.join(file))),
+            (Ok(x), Ok(y)) if x == y
+        )
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -91,13 +100,10 @@ enum Installed {
 }
 
 /// Copy the bundled input method into `destination_dir` when it is absent or
-/// carries another version.
+/// differs from the installed one in program or Info.plist.
 fn install_bundle(bundle: &Path, destination_dir: &Path) -> io::Result<Installed> {
-    let bundled = info_string(bundle, "CFBundleShortVersionString")
-        .ok_or_else(|| io::Error::other("bundled input method has no version"))?;
     let destination = destination_dir.join(BUNDLE_NAME);
-    let installed = info_string(&destination, "CFBundleShortVersionString");
-    if !needs_install(&bundled, installed.as_deref()) {
+    if same_bundle(bundle, &destination) {
         return Ok(Installed::Unchanged);
     }
     std::fs::create_dir_all(destination_dir)?;
@@ -175,7 +181,7 @@ fn register_and_enable(installed: &Path, replaced: bool) {
 /// On: serve the socket and put the bundled input method in place, registered
 /// and enabled. Off: stop serving. Blocks on the main thread, so never from the
 /// recording path.
-pub fn sync(on: bool) {
+pub(crate) fn sync(on: bool) {
     let _serial = SYNC.lock();
     if !on {
         if let Some(hub) = HUB.lock().take() {
@@ -269,14 +275,14 @@ impl SourceOps for MainThreadOps {
 /// One dictation's claim on the input method. Dropping it clears whatever it
 /// has marked and deselects the input method, unless a later dictation has
 /// taken over.
-pub struct Dictation {
+pub(crate) struct Dictation {
     token: u64,
     hub: Arc<Hub>,
     ops: Arc<dyn SourceOps>,
 }
 
 /// A dictation for the recording about to start, when live words are served.
-pub fn reserve(app: &AppHandle) -> Option<Dictation> {
+pub(crate) fn reserve(app: &AppHandle) -> Option<Dictation> {
     let hub = HUB.lock().clone()?;
     Some(Dictation::new(
         hub,
@@ -300,28 +306,27 @@ impl Dictation {
 
     /// Take the input method over and ask for it to be selected. Returns at
     /// once: the recording has started and must not wait.
-    pub fn begin(&self) {
+    pub(crate) fn begin(&self) {
         self.hub.begin(self.token);
         self.ops.select();
     }
 
     /// Where the live session sends its words.
-    pub fn marker(&self) -> impl Fn(&LiveText) + Send + 'static {
+    pub(crate) fn marker(&self) -> impl Fn(&LiveText) + Send + 'static {
         let (hub, token) = (self.hub.clone(), self.token);
         move |text| hub.mark(token, &format!("{}{}", text.settled, text.draft))
     }
 
-    /// Insert `text` in place of the provisional words. True when the input
-    /// method confirms it; false leaves nothing marked and the text uninserted.
-    pub async fn commit(&self, text: &str) -> bool {
+    /// Insert `text` in place of the provisional words. Nothing is left marked.
+    pub(crate) async fn commit(&self, text: &str) -> Commit {
         let started = std::time::Instant::now();
-        let inserted = self.hub.commit(self.token, text, COMMIT_WAIT).await;
+        let outcome = self.hub.commit(self.token, text, COMMIT_WAIT).await;
         tracing::info!(
-            inserted,
+            ?outcome,
             elapsed_ms = started.elapsed().as_millis() as u64,
             "Live words commit"
         );
-        inserted
+        outcome
     }
 }
 
@@ -356,13 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_missing_or_different_version_is_installed() {
-        assert!(needs_install("2026.12.6", None));
-        assert!(needs_install("2026.12.6", Some("2026.12.5")));
-        assert!(!needs_install("2026.12.6", Some("2026.12.6")));
-    }
-
-    #[test]
     fn install_copies_when_absent_replaces_when_different_and_leaves_the_same() {
         let shipped = tempfile::tempdir().unwrap();
         let destination = tempfile::tempdir().unwrap();
@@ -381,6 +379,30 @@ mod tests {
             !dir.join(format!(".{BUNDLE_NAME}.new")).exists(),
             "no staging copy is left behind"
         );
+    }
+
+    #[test]
+    fn the_same_version_signed_differently_is_replaced() {
+        let shipped = tempfile::tempdir().unwrap();
+        let destination = tempfile::tempdir().unwrap();
+        let dir = destination.path().join("Input Methods");
+        let app = bundle(shipped.path(), "1");
+        install_bundle(&app, &dir).unwrap();
+
+        // A rebuild under another certificate changes the program, not the version.
+        std::fs::write(app.join("Contents/MacOS/ThothLive"), "1, other signature").unwrap();
+        assert_eq!(install_bundle(&app, &dir).unwrap(), Installed::Replaced);
+        assert_eq!(executable(&dir), "1, other signature");
+
+        // So does an Info.plist change with the same program.
+        let mut info = plist::Dictionary::new();
+        info.insert("CFBundleShortVersionString".into(), "1".into());
+        info.insert("ThothLiveSocket".into(), ".thoth/other.sock".into());
+        plist::Value::Dictionary(info)
+            .to_file_xml(app.join("Contents/Info.plist"))
+            .unwrap();
+        assert_eq!(install_bundle(&app, &dir).unwrap(), Installed::Replaced);
+        assert_eq!(install_bundle(&app, &dir).unwrap(), Installed::Unchanged);
     }
 
     #[test]
@@ -462,6 +484,6 @@ mod tests {
         let second = Dictation::new(hub, ops);
         first.begin();
         second.begin();
-        assert!(!first.commit("first final ").await);
+        assert_eq!(first.commit("first final ").await, Commit::Refused);
     }
 }

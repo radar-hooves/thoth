@@ -10,6 +10,7 @@
 //! text by the paste route. Ownership is checked and the line written under one
 //! lock, so a takeover can never interleave with a commit.
 
+use crate::transcription::live::Commit;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -63,9 +64,8 @@ impl State {
             let _ = conn.stream.shutdown(std::net::Shutdown::Both);
         }
         self.active = None;
-        if let Some(waiter) = self.waiter.take() {
-            let _ = waiter.reply.send(false);
-        }
+        // Dropped unanswered: a commit already sent is then `Unknown`.
+        self.waiter = None;
     }
 
     fn show(&mut self) {
@@ -161,15 +161,15 @@ impl Hub {
         true
     }
 
-    /// Replace the owner's marked text with `text` at the cursor. True only when
-    /// the input method confirms the insertion in time; on any other outcome the
-    /// marked text is cleared and the caller inserts by another route.
-    pub(crate) async fn commit(&self, token: u64, text: &str, wait: Duration) -> bool {
+    /// Replace the owner's marked text with `text` at the cursor. A timeout or a
+    /// lost connection after the line was sent is `Unknown`, never `Refused`:
+    /// the input method may have inserted before it stopped answering.
+    pub(crate) async fn commit(&self, token: u64, text: &str, wait: Duration) -> Commit {
         let (reply, answer) = oneshot::channel();
         let id = {
             let mut state = self.state.lock();
             if state.owner != Some(token) || state.conn.is_none() || state.active.is_none() {
-                return false;
+                return Commit::Refused;
             }
             state.next_commit += 1;
             let id = state.next_commit;
@@ -177,24 +177,26 @@ impl Hub {
             state.send(json!({ "commit": text, "id": id }));
             if state.conn.is_none() {
                 state.waiter = None;
-                return false;
+                return Commit::Refused;
             }
             id
         };
-        let confirmed = matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true)));
+        let outcome = match tokio::time::timeout(wait, answer).await {
+            Ok(Ok(true)) => Commit::Inserted,
+            Ok(Ok(false)) => Commit::Refused,
+            _ => Commit::Unknown,
+        };
         let mut state = self.state.lock();
         if state.waiter.as_ref().is_some_and(|w| w.id == id) {
             state.waiter = None;
         }
-        if confirmed {
-            if state.owner == Some(token) {
-                state.text.clear();
-            }
-        } else if state.owner == Some(token) {
+        if state.owner == Some(token) {
             state.text.clear();
-            state.send(json!({ "clear": true }));
+            if outcome != Commit::Inserted {
+                state.send(json!({ "clear": true }));
+            }
         }
-        confirmed
+        outcome
     }
 
     pub(crate) fn hold(&self) -> Hold {
@@ -376,10 +378,7 @@ mod tests {
             im.say(json!({ "committed": true, "id": sent["id"] }));
             im
         });
-        assert!(
-            hub.commit(1, "hello world. ", WAIT).await,
-            "a confirmed commit counts as inserted"
-        );
+        assert_eq!(hub.commit(1, "hello world. ", WAIT).await, Commit::Inserted);
         let mut im = accept.join().unwrap();
 
         assert!(hub.end(1));
@@ -401,7 +400,7 @@ mod tests {
             im.say(json!({ "committed": false, "id": sent["id"] }));
             (im.hear(), im)
         });
-        assert!(!hub.commit(1, "final ", WAIT).await);
+        assert_eq!(hub.commit(1, "final ", WAIT).await, Commit::Refused);
         let (after, _im) = refuse.join().unwrap();
         assert_eq!(after, json!({ "clear": true }));
     }
@@ -415,7 +414,11 @@ mod tests {
         im.hear();
 
         let started = std::time::Instant::now();
-        assert!(!hub.commit(1, "final ", Duration::from_millis(100)).await);
+        assert_eq!(
+            hub.commit(1, "final ", Duration::from_millis(100)).await,
+            Commit::Unknown,
+            "no answer is unknown, not a refusal: the text may be in already"
+        );
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(im.hear()["commit"], "final ");
         assert_eq!(im.hear(), json!({ "clear": true }));
@@ -426,17 +429,32 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_lost_after_the_commit_was_sent_is_unknown() {
+        let (hub, _dir) = hub();
+        let mut im = connected(&hub);
+        activated(&hub, &mut im);
+        hub.begin(1);
+        im.hear();
+        let vanish = std::thread::spawn(move || {
+            im.hear();
+            drop(im);
+        });
+        assert_eq!(hub.commit(1, "final ", WAIT).await, Commit::Unknown);
+        vanish.join().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn no_commit_without_a_client_to_insert_into() {
         let (hub, _dir) = hub();
         let mut im = connected(&hub);
         hub.begin(1);
         im.hear();
-        assert!(!hub.commit(1, "final ", WAIT).await, "no active client");
+        assert_eq!(hub.commit(1, "final ", WAIT).await, Commit::Refused);
         im.say(json!({ "active": "org.example.Editor" }));
         eventually("active client", || hub.has_active_client());
         im.say(json!({ "inactive": true }));
         eventually("no client", || !hub.has_active_client());
-        assert!(!hub.commit(1, "final ", WAIT).await);
+        assert_eq!(hub.commit(1, "final ", WAIT).await, Commit::Refused);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -461,8 +479,9 @@ mod tests {
             "the first's late marks never reach the input method"
         );
 
-        assert!(
-            !hub.commit(1, "first final ", WAIT).await,
+        assert_eq!(
+            hub.commit(1, "first final ", WAIT).await,
+            Commit::Refused,
             "the first no longer owns the marked text, so it pastes"
         );
         assert!(!hub.end(1), "and ending the first leaves the second alone");

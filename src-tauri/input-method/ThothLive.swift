@@ -54,7 +54,9 @@ private func ownLeafHash() -> String? {
 }
 
 /// The server must be the app this input method ships inside: its identifier,
-/// and when this process is signed with a certificate, that same leaf.
+/// and when this process is signed with a certificate, that same leaf. Release
+/// builds pin the certificate leaf; an ad-hoc (source) build trusts any process
+/// signed with the identifier.
 private let serverRequirement: SecRequirement? = {
   var text = "identifier \"\(serverIdentifier)\""
   if let leaf = ownLeafHash() { text += " and certificate leaf = H\"\(leaf)\"" }
@@ -84,21 +86,31 @@ private typealias Client = IMKTextInput & NSObjectProtocol
 
 private var activeClient: (any Client)?
 private var liveText = ""
-private var markedShowing = false
+/// The clients that hold our marked text. An empty marked text sent to a client
+/// without any would replace its selection, so only these ever get one.
+private var markedClients: [any Client] = []
+
+private func holdsMarks(_ target: any Client) -> Bool {
+  markedClients.contains { $0 === target }
+}
 
 private func showMarked() {
   guard let activeClient, !liveText.isEmpty else { return }
   activeClient.setMarkedText(
     liveText, selectionRange: NSRange(location: (liveText as NSString).length, length: 0),
     replacementRange: noRange)
-  markedShowing = true
+  if !holdsMarks(activeClient) { markedClients.append(activeClient) }
 }
 
 private func clearMarked(in target: (any Client)?) {
-  guard markedShowing, let target else { return }
+  guard let target, holdsMarks(target) else { return }
   target.setMarkedText(
     "", selectionRange: NSRange(location: 0, length: 0), replacementRange: noRange)
-  markedShowing = false
+  markedClients.removeAll { $0 === target }
+}
+
+private func clearAllMarked() {
+  for target in markedClients { clearMarked(in: target) }
 }
 
 private func reportClient() {
@@ -112,12 +124,13 @@ private func reportClient() {
 private func handle(_ message: [String: Any]) {
   if let text = message["mark"] as? String {
     liveText = text
-    if text.isEmpty { clearMarked(in: activeClient) } else { showMarked() }
+    if text.isEmpty { clearAllMarked() } else { showMarked() }
   } else if let text = message["commit"] as? String {
     let id = message["id"] ?? NSNull()
     if let activeClient {
+      for other in markedClients where other !== activeClient { clearMarked(in: other) }
       activeClient.insertText(text, replacementRange: noRange)
-      markedShowing = false
+      markedClients.removeAll()
       liveText = ""
       send(["committed": true, "id": id])
     } else {
@@ -125,7 +138,7 @@ private func handle(_ message: [String: Any]) {
     }
   } else if message["clear"] != nil {
     liveText = ""
-    clearMarked(in: activeClient)
+    clearAllMarked()
   }
 }
 
@@ -198,7 +211,7 @@ private func connectForever() {
       close(fd)
       DispatchQueue.main.async {
         liveText = ""
-        clearMarked(in: activeClient)
+        clearAllMarked()
       }
     }
     Thread.sleep(forTimeInterval: backoff)
