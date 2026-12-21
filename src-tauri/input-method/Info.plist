@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>English</string>
+	<key>CFBundleExecutable</key>
+	<string>ThothLive</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.poodle64.inputmethod.ThothLive</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Thoth Live Words</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>InputMethodConnectionName</key>
+	<string>ThothLive_1_Connection</string>
+	<key>InputMethodServerControllerClass</key>
+	<string>ThothLiveController</string>
+	<key>InputMethodType</key>
+	<string>palette</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsSuddenTermination</key>
+	<true/>
+	<key>TISInputSourceID</key>
+	<string>com.poodle64.inputmethod.ThothLive</string>
+	<key>tsInputMethodCharacterRepertoireKey</key>
+	<array>
+		<string>Latn</string>
+	</array>
+	<!-- Where Thoth serves the socket, relative to the home directory. Thoth
+	     reads this same key from the bundle it installs, so the path has one
+	     definition. -->
+	<key>ThothLiveSocket</key>
+	<string>.thoth/live-words.sock</string>
+	<!-- The signing identifier of the app this input method trusts as its server;
+	     filled from tauri.conf.json by scripts/build-input-method.sh. -->
+	<key>ThothLiveServerIdentifier</key>
+	<string>@SERVER_IDENTIFIER@</string>
+</dict>
+</plist>

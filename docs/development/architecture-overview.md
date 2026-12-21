@@ -82,7 +82,7 @@ The backend is organised into focused modules in `src-tauri/src/`:
 | `whisper.rs`  | whisper.cpp integration with Metal GPU acceleration (primary) |
 | `parakeet.rs` | Sherpa-ONNX with Parakeet models (fallback)                   |
 | `streaming.rs` | Sherpa-ONNX online transducer (Nemotron Speech Streaming)    |
-| `live.rs`     | Live words session: capture tap, settled and draft text       |
+| `live.rs`     | Live words session: capture tap, settled and draft text, shown at the cursor by the input method |
 | `manifest.rs` | Model manifest fetching and management                        |
 | `download.rs` | Model download with progress tracking                         |
 | `filter.rs`   | Output filtering (whitespace, punctuation, voice commands)    |
@@ -127,7 +127,7 @@ The backend is organised into focused modules in `src-tauri/src/`:
 
 | Module                   | Description                                                          |
 | ------------------------ | -------------------------------------------------------------------- |
-| `platform/`              | Platform-specific code (macOS accessibility, microphone permissions) |
+| `platform/`              | Platform-specific code (macOS accessibility, microphone permissions; `input_method.rs` installs and drives the live words input method bundled from `src-tauri/input-method/`) |
 | `recording_indicator.rs` | Recording indicator window management                                |
 | `tray.rs`                | System tray setup                                                    |
 | `sound.rs`               | Audio feedback (recording start/stop sounds)                         |

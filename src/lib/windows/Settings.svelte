@@ -777,10 +777,6 @@
                     <span class="mode-description">Waveform bar at top of screen</span>
                   </button>
                 </div>
-                <p class="text-xs text-muted-foreground m-0">
-                  With a live model selected, the indicator shows your words as you speak, whatever
-                  style is chosen.
-                </p>
               {/if}
             </div>
           </section>

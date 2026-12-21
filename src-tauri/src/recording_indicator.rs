@@ -31,10 +31,6 @@ const DOT_HEIGHT: f64 = 58.0;
 const PILL_WIDTH: f64 = 280.0;
 const PILL_HEIGHT: f64 = 44.0;
 
-/// Live-text layout dimensions in logical pixels; sits where the Pill does.
-const LIVE_WIDTH: f64 = 560.0;
-const LIVE_HEIGHT: f64 = 60.0;
-
 /// Fallback: padding from bottom of screen (above dock)
 const BOTTOM_PADDING: f64 = 120.0;
 
@@ -219,21 +215,9 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         .get_webview_window(INDICATOR_WINDOW_LABEL)
         .ok_or_else(|| "Recording indicator window not found".to_string())?;
 
-    // A streaming model shows its words live: a wider window at the Pill's
-    // place, told to the page as "live". Display only; the configured style
-    // is untouched.
-    let live = crate::transcription::live::live_words_on();
-    let (style, (w, h)) = if live {
-        (IndicatorStyle::Pill, (LIVE_WIDTH, LIVE_HEIGHT))
-    } else {
-        (style, dimensions_for_style(style))
-    };
+    let (w, h) = dimensions_for_style(style);
     let _ = indicator.set_size(tauri::Size::Logical(LogicalSize::new(w, h)));
-    if live {
-        let _ = indicator.emit("indicator-style", "live");
-    } else {
-        let _ = indicator.emit("indicator-style", style);
-    }
+    let _ = indicator.emit("indicator-style", style);
 
     // On Linux, show before positioning to ensure the window is mapped
     #[cfg(target_os = "linux")]

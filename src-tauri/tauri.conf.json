@@ -92,6 +92,9 @@
 			"minimumSystemVersion": "14.0",
 			"signingIdentity": "-",
 			"entitlements": "./Entitlements.plist",
+			"files": {
+				"Library/Input Methods/ThothLive.app": "./input-method/build/ThothLive.app"
+			},
 			"dmg": {
 				"windowSize": {
 					"width": 660,

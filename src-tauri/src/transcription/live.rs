@@ -1,12 +1,12 @@
 //! Live words: a streaming recogniser decodes while the user is still speaking
-//! and the indicator shows the words as they arrive. Display only: the final
-//! text is the selected model's pass over the saved recording.
+//! and the words appear at the text cursor as they arrive (macOS, through the
+//! Thoth Live Words input method). Display only: the final text is the selected
+//! model's pass over the saved recording.
 //!
 //! The capture writer thread feeds 16 kHz mono samples through a [`LiveFeed`];
 //! one worker thread decodes them. The writer never waits on the worker.
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use serde::Serialize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -21,12 +21,9 @@ const QUIET_MS: u64 = 800;
 /// How often the worker retries for a recogniser, and re-checks for cancel.
 const POLL: Duration = Duration::from_millis(50);
 
-/// Event carrying the live text to the recording indicator.
-pub const LIVE_TEXT_EVENT: &str = "recording-live-text";
-
-/// What the indicator shows: text the model has committed to, then the
+/// What the text cursor shows: text the model has committed to, then the
 /// still-changing tail.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiveText {
     pub settled: String,
     pub draft: String,
@@ -271,32 +268,91 @@ impl<E: Fn(&LiveText)> Worker<E> {
 }
 
 /// Whether live words are switched on. The one answer, read by the pipeline
-/// and the recording indicator.
+/// and the model loader. They show only through the macOS input method.
 ///
 /// Reads config only, never a model lock: recording start is timing-sensitive.
 pub fn live_words_on() -> bool {
-    crate::config::get_config().is_ok_and(|c| c.transcription.live_words)
+    cfg!(target_os = "macos")
+        && crate::config::get_config().is_ok_and(|c| c.transcription.live_words)
 }
 
-/// Start a live session emitting its text to the recording indicator.
+/// Where one dictation's live words go: the input method at the text cursor.
+/// Holds nothing on platforms without one.
+#[derive(Default)]
+pub struct LiveOutput {
+    #[cfg(target_os = "macos")]
+    dictation: Option<crate::platform::input_method::Dictation>,
+}
+
+impl LiveOutput {
+    /// Insert the final text in place of the live words. True when the input
+    /// method confirms it; false means the caller inserts it another way.
+    pub async fn commit(&self, text: &str) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(dictation) = &self.dictation {
+            return dictation.commit(text).await;
+        }
+        let _ = text;
+        false
+    }
+
+    /// Take the input method over; the recording has started. Never waits.
+    pub fn begin(&self) {
+        #[cfg(target_os = "macos")]
+        if let Some(dictation) = &self.dictation {
+            dictation.begin();
+        }
+    }
+}
+
+/// Keeps the live words off the field while the paste route writes to it.
+pub struct MarksHold {
+    #[cfg(target_os = "macos")]
+    _hold: Option<crate::platform::input_method::Hold>,
+}
+
+pub fn hold_marks() -> MarksHold {
+    MarksHold {
+        #[cfg(target_os = "macos")]
+        _hold: crate::platform::input_method::hold(),
+    }
+}
+
+/// A running live session and where its words go.
+pub struct Started {
+    pub session: LiveSession,
+    pub feed: LiveFeed,
+    pub output: LiveOutput,
+}
+
+/// Start a live session sending its words to the text cursor.
 /// `None` when live words are off.
-pub fn start_if_enabled(app: tauri::AppHandle) -> Option<(LiveSession, LiveFeed)> {
+pub fn start_if_enabled(app: &tauri::AppHandle) -> Option<Started> {
     if !live_words_on() {
         return None;
     }
-    let emit = move |text: &LiveText| emit_to_indicator(&app, text);
-    LiveSession::spawn(Box::new(super::open_streaming_decoder), emit)
-        .map_err(|e| tracing::warn!("Live words worker failed to start: {e}"))
-        .ok()
-}
-
-fn emit_to_indicator(app: &tauri::AppHandle, text: &LiveText) {
-    use tauri::{Emitter, Manager};
-    let sent = app
-        .get_webview_window("recording-indicator")
-        .is_some_and(|w| w.emit(LIVE_TEXT_EVENT, text).is_ok());
-    if !sent {
-        let _ = app.emit(LIVE_TEXT_EVENT, text);
+    #[cfg(target_os = "macos")]
+    {
+        let output = LiveOutput {
+            dictation: crate::platform::input_method::reserve(app),
+        };
+        let emit: Box<dyn Fn(&LiveText) + Send> = match &output.dictation {
+            Some(dictation) => Box::new(dictation.marker()),
+            None => Box::new(|_| {}),
+        };
+        LiveSession::spawn(Box::new(super::open_streaming_decoder), emit)
+            .map(|(session, feed)| Started {
+                session,
+                feed,
+                output,
+            })
+            .map_err(|e| tracing::warn!("Live words worker failed to start: {e}"))
+            .ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
     }
 }
 

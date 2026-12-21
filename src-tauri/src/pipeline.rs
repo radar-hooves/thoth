@@ -188,10 +188,15 @@ static PIPELINE_RUNNING: AtomicBool = AtomicBool::new(false);
 /// Used by get_pipeline_state to distinguish Recording vs Transcribing vs Idle.
 static PROCESSING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// The live words session of the recording in progress, when live words are on.
-/// Cancelled by stop and by cancel; it never feeds the final text.
-static LIVE_SESSION: parking_lot::Mutex<Option<transcription::live::LiveSession>> =
-    parking_lot::Mutex::new(None);
+/// The live words session of the recording in progress, when live words are on,
+/// and where its words show. Stop cancels the session and hands the output to
+/// the final text; cancel drops both. The session never feeds the final text.
+static LIVE_SESSION: parking_lot::Mutex<
+    Option<(
+        transcription::live::LiveSession,
+        transcription::live::LiveOutput,
+    )>,
+> = parking_lot::Mutex::new(None);
 
 /// Cancellation signal for file import operations
 static IMPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -319,13 +324,18 @@ pub fn pipeline_start_recording(app: AppHandle) -> Result<String, Error> {
         emit_progress(&app, PipelineState::Recording, "Recording audio...");
 
         tracing::info!("Pipeline: Calling audio::start_recording");
-        let (session, feed) = match transcription::live::start_if_enabled(app.clone()) {
-            Some((session, feed)) => (Some(session), Some(feed)),
+        let (live, feed) = match transcription::live::start_if_enabled(&app) {
+            Some(started) => (Some((started.session, started.output)), Some(started.feed)),
             None => (None, None),
         };
         match crate::audio::start_recording_with(feed) {
             Ok(path) => {
-                *LIVE_SESSION.lock() = session;
+                // After capture has started: selecting the input method must
+                // never delay the recording.
+                if let Some((_, output)) = &live {
+                    output.begin();
+                }
+                *LIVE_SESSION.lock() = live;
                 tracing::info!("Pipeline: Recording started at {}", path);
 
                 // Now that start_recording has resolved (and stored) the device name,
@@ -371,7 +381,7 @@ pub fn pipeline_start_recording(app: AppHandle) -> Result<String, Error> {
                 Ok(path)
             }
             Err(e) => {
-                if let Some(session) = session {
+                if let Some((session, _)) = live {
                     session.cancel();
                 }
                 PIPELINE_RUNNING.store(false, Ordering::SeqCst);
@@ -519,8 +529,16 @@ pub async fn pipeline_stop_and_process(
     }
 
     // The live words end here, never awaited: the final text is the selected
-    // model's pass over the saved recording.
-    drop(LIVE_SESSION.lock().take());
+    // model's pass over the saved recording. Their last words stay at the text
+    // cursor until that text is ready.
+    let live_output = LIVE_SESSION
+        .lock()
+        .take()
+        .map(|(session, output)| {
+            drop(session);
+            output
+        })
+        .unwrap_or_default();
 
     // Stop recording — releases the capture lock so a new recording can start.
     let audio_path = match crate::audio::stop_recording() {
@@ -574,7 +592,7 @@ pub async fn pipeline_stop_and_process(
             // Transcribing, leaving the UI stuck on "Processing" forever.
             let result = {
                 let _processing_guard = ProcessingGuard::new();
-                process_audio(&app, &audio_path, &config).await
+                process_audio(&app, &audio_path, &config, &live_output).await
             };
             match &result {
                 Ok(r) => {
@@ -1000,6 +1018,7 @@ async fn process_audio(
     app: &AppHandle,
     audio_path: &str,
     config: &PipelineConfig,
+    live_output: &transcription::live::LiveOutput,
 ) -> Result<PipelineResult, String> {
     let duration_seconds = get_audio_duration(audio_path);
     let span = tracing::Span::current();
@@ -1053,7 +1072,17 @@ async fn process_audio(
     {
         let _output_guard = OUTPUT_LOCK.lock().await;
 
-        let uses_clipboard_paste = config.auto_paste && config.insertion_method != "typing";
+        // Trailing space applies to the inserted text only, not to what is
+        // saved in history, so the stored transcription stays clean (#112).
+        let insert_text =
+            crate::text_insert::apply_trailing_space(&output_text, config.append_trailing_space);
+
+        // With live words on, the provisional words are marked at the cursor
+        // and the input method replaces them with the final text: no paste, so
+        // no clipboard to save or restore. Anything else falls back to paste.
+        let inserted_by_input_method = config.auto_paste && live_output.commit(&insert_text).await;
+        let paste_by_clipboard = config.auto_paste && !inserted_by_input_method;
+        let uses_clipboard_paste = paste_by_clipboard && config.insertion_method != "typing";
 
         // Save the user's original clipboard BEFORE any modification.
         // This must happen before copy_transcription or insert_text_by_paste,
@@ -1076,16 +1105,24 @@ async fn process_audio(
         }
 
         let mut insertion_failed = false;
-        if config.auto_paste {
-            tracing::debug!("Pipeline: Pasting text...");
-            tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-
-            // Trailing space applies to the inserted text only, not to what is
-            // saved in history, so the stored transcription stays clean (#112).
-            let insert_text = crate::text_insert::apply_trailing_space(
-                &output_text,
-                config.append_trailing_space,
+        if inserted_by_input_method {
+            tracing::info!(
+                target: TELEMETRY_TARGET,
+                method = "input_method",
+                ok = true,
+                "insertion_complete"
             );
+            if let Err(e) = crate::text_insert::send_auto_submit(config.auto_submit) {
+                tracing::warn!("Pipeline: Failed to send auto-submit key: {}", e);
+            }
+            span.record("insertion_method", "input_method");
+            span.record("insertion_ok", true);
+        } else if config.auto_paste {
+            tracing::debug!("Pipeline: Pasting text...");
+            // The paste writes into the field a later dictation may be marking
+            // words in: those words step aside until it has landed.
+            let _marks_held = transcription::live::hold_marks();
+            tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
 
             let insert_result = if config.insertion_method == "typing" {
                 crate::text_insert::insert_text_by_typing(insert_text, None, None)
@@ -1362,7 +1399,13 @@ pub async fn pipeline_transcribe_file(
         tracing::info!("Pipeline: Decoded to {}", wav_path);
 
         // Run the standard processing pipeline
-        let result = process_audio(&app, &wav_path, &config).await;
+        let result = process_audio(
+            &app,
+            &wav_path,
+            &config,
+            &transcription::live::LiveOutput::default(),
+        )
+        .await;
 
         // Emit completion event
         match &result {

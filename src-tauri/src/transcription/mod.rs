@@ -221,11 +221,20 @@ pub fn unload_live_model() -> bool {
 }
 
 /// Make the live slot match `transcription.live_words`: load the manifest's
-/// streaming model when on and downloaded, unload it when off.
+/// streaming model when on and downloaded, unload it when off. On macOS the
+/// input method that shows the words follows the same setting.
 ///
 /// Never touches the final model. A missing or failing live model only costs the
 /// live words; the final text does not depend on it.
 pub fn sync_live_model() {
+    // Its own thread: the setup can wait on a system consent dialog, which must
+    // not hold up the model load.
+    #[cfg(target_os = "macos")]
+    {
+        let on = live::live_words_on();
+        std::thread::spawn(move || crate::platform::input_method::sync(on));
+    }
+
     if !live::live_words_on() {
         unload_live_model();
         return;

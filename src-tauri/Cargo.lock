@@ -6445,6 +6445,7 @@ dependencies = [
  "objc2-foundation",
  "open",
  "parking_lot",
+ "plist",
  "regex",
  "reqwest",
  "reqwest-middleware",

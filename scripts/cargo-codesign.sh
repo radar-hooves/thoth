@@ -114,6 +114,10 @@ for binary in "${binaries[@]}"; do
     codesign --verify --strict "$binary"
 done
 
+# The input method that shows live words at the text cursor ships inside the
+# app (tauri.conf.json bundle.macOS.files) and is signed with the same identity.
+bash "$root/scripts/build-input-method.sh" "$root/src-tauri/input-method/build" "$identity" "$identifier"
+
 if [[ "$command" == run ]]; then
     rm -f "$messages"
     trap - EXIT
