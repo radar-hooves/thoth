@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2026.12.6] - 2026-12-21
+
 ### Changed
 
 - **Live words no longer replace the final text.** The streaming model only shows words while you speak; on release your normal model transcribes the whole recording, as it does without live words. A config that had the streaming model selected is switched to live words on, with the recommended model for the final text.
