@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 
 - **Live words no longer replace the final text.** The streaming model only shows words while you speak; on release your normal model transcribes the whole recording, as it does without live words. A config that had the streaming model selected is switched to live words on, with the recommended model for the final text.
+- **Numbers in dictation follow the Style Manual.** The dictation cleanup grammar is the keyboard's current one: 10 and over, calculations and hyphenated tens become numerals, and a descending pair such as "ten to five" stays a time as spoken.
 
 ### Fixed
 
