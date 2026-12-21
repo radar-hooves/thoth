@@ -16,10 +16,10 @@ Default address: `http://127.0.0.1:8765`. You can change the port in the Integra
 
 Open **Settings › Integrations** to view, reveal, copy, or rotate the token. Rotating it invalidates the old one immediately, so any connected client must be updated with the new value. The token also lives in `~/.thoth/config.json`; treat it like a password.
 
-A quick health check from a terminal (no token needed for `/health`):
+A quick health check from a terminal (every route, `/health` included, takes the token):
 
 ```bash
-curl http://127.0.0.1:8765/health
+curl -H "Authorization: Bearer $THOTH_TOKEN" http://127.0.0.1:8765/health
 ```
 
 ## Connecting an LLM assistant (MCP)
