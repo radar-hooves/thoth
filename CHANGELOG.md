@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A model chosen through MCP or the settings API is loaded at once.** Before, it was saved but the previous model kept transcribing until Thoth restarted.
+
 ## [2026.12.5] - 2026-12-21
 
 ### Added
