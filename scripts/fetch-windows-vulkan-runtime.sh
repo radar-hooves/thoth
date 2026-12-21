@@ -7,10 +7,10 @@ if [[ $# -ne 1 || -z $1 ]]; then
   exit 2
 fi
 
-version=1.3.296.0
-archive="VulkanRT-${version}-Components"
+version=1.4.370.0
+archive="VulkanRT-X64-${version}-Components"
 # LunarG's published digest: https://vulkan.lunarg.com/sdk/files.json
-sha256=e0429f91cf356fe99e381f7d22e568ac81945669f1be1772d933a0d189230452
+sha256=c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
 

@@ -10,7 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Live dictation.** A new model, Nemotron Speech Streaming 0.6B (English, live), shows your words in the recording indicator as you speak, whichever indicator style is chosen: words still being heard are dimmer than words that have settled. The first words appear 1.4 to 2 s after recording starts, and the text is ready the moment you release the key, because the model has already decoded it. That text then goes through the usual cleanup and paste. The model is a 464 MB download, runs on the CPU (about 1.2 cores while recording, about 1.1 GB of memory when loaded), and is English only. Select it under Models to use it.
 
-## [2026.12.3] - 2026-12-21
+## [2026.12.4] - 2026-12-21
+
+### Fixed
+
+- **The Windows release builds again.** The Vulkan runtime it bundles is fetched from LunarG's current runtime, 1.4.370.0; the pinned 1.3.296.0 is no longer served.
 
 ### Changed
 

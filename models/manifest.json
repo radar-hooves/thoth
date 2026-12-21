@@ -96,7 +96,7 @@
       "languages": ["en"],
       "model_type": "nemo_streaming_transducer",
       "recommended": false,
-      "min_app_version": "2026.12.4"
+      "min_app_version": "2026.12.5"
     },
     {
       "id": "fluidaudio-parakeet-tdt-coreml",
