@@ -45,6 +45,8 @@ export interface TranscriptionConfig {
   voiceFormattingCommands: boolean;
   /** Whether the dictation cleanup stage runs (numbers, times, money, units, fillers, spelling) */
   dictationCleanup: boolean;
+  /** Show words while speaking, decoded by the streaming model; the final text always comes from the selected model */
+  liveWords: boolean;
   /** Whether to feed dictionary and canonical terms to the decoder as an initial prompt */
   vocabularyBias: boolean;
   /** Which Linux tool types the text; 'auto' orders them by the session */
@@ -268,6 +270,7 @@ function getDefaultConfig(): Config {
       sentenceCase: false,
       voiceFormattingCommands: true,
       dictationCleanup: true,
+      liveWords: false,
       vocabularyBias: true,
       typingTool: 'auto',
       modelIdleUnloadSecs: null,

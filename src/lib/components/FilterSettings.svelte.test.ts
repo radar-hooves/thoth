@@ -44,6 +44,7 @@ function rawDefaultConfig() {
       sentenceCase: false,
       voiceFormattingCommands: true,
       dictationCleanup: true,
+      liveWords: false,
       vocabularyBias: true,
       typingTool: 'auto',
       modelIdleUnloadSecs: null,

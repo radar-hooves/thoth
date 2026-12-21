@@ -36,6 +36,7 @@ const MOCK_CONFIG = {
     sentenceCase: false,
     voiceFormattingCommands: true,
     dictationCleanup: true,
+    liveWords: false,
     vocabularyBias: true,
     typingTool: 'auto' as const,
     modelIdleUnloadSecs: null,
