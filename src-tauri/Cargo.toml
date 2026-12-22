@@ -159,9 +159,11 @@ tauri-plugin-updater = "2.14"
 whisper-rs = { version = "0.16", features = ["metal"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSObject", "NSURL"] }
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSButton", "NSResponder", "NSControl", "NSPasteboard", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSButton", "NSResponder", "NSControl", "NSPasteboard", "NSRunningApplication", "NSWorkspace"] }
 block2 = "0.6"
 core-foundation = "0.10"
+# Reads the input method bundle's Info.plist (its version and socket path).
+plist = "1"
 core-graphics = "0.25"
 # Recording-cue playback via AVAudioPlayer: a mixable CoreAudio client, so the
 # cue doesn't duck the user's music and isn't clipped when cpal opens the mic.

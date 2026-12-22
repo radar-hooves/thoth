@@ -41,7 +41,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 - Fastest on Apple Silicon: Parakeet on the Apple Neural Engine (CoreML), the recommended default
 - Or whisper.cpp with GPU acceleration (Metal on macOS, CUDA/ROCm/Vulkan on Linux, Vulkan on Windows)
 - A cross-platform Parakeet (sherpa-onnx) engine as well
-- Live dictation: a streaming model (NVIDIA Nemotron Speech Streaming) shows your words as you speak
+- Live dictation: a streaming model (NVIDIA Nemotron Speech Streaming) shows your words as you speak, at your text cursor
 - Nothing leaves your machine; no telemetry unless you set `OTEL_EXPORTER_OTLP_ENDPOINT`, and never the text; works offline; voice-activity detection trims the silence
 
 </td>

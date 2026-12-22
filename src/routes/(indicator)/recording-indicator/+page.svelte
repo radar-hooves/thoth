@@ -16,12 +16,7 @@
   // State
   let visualizerState = $state<'idle' | 'recording' | 'processing'>('idle');
   let audioLevel = $state(0);
-  // 'live' is sent by the backend when the selected model streams text.
-  let indicatorStyle = $state<IndicatorStyle | 'live'>('cursor-dot');
-  let liveSettled = $state('');
-  let liveDraft = $state('');
-  let textBox: HTMLDivElement | undefined = $state();
-  let textOverflows = $state(false);
+  let indicatorStyle = $state<IndicatorStyle>('cursor-dot');
 
   // Animation state
   let canvas: HTMLCanvasElement;
@@ -47,28 +42,13 @@
   const ICON_SIZE = 34;
   const ICON_RADIUS = 9;
 
-  const LIVE_VIS_W = 84;
-  const LIVE_VIS_H = 32;
-  const LIVE_BARS = 12;
-
-  function dims(style: IndicatorStyle | 'live'): [number, number] {
+  function dims(style: IndicatorStyle): [number, number] {
     if (style === 'pill') return [PILL_W, PILL_H];
-    if (style === 'live') return [LIVE_VIS_W, LIVE_VIS_H];
     return [DOT_SIZE, DOT_SIZE];
   }
 
-  let isLive = $derived(indicatorStyle === 'live');
   let canvasWidth = $derived(dims(indicatorStyle)[0]);
   let canvasHeight = $derived(dims(indicatorStyle)[1]);
-
-  // Keep the newest words in view; fade the start only when text is clipped.
-  $effect(() => {
-    void liveSettled;
-    void liveDraft;
-    if (!textBox) return;
-    textBox.scrollLeft = textBox.scrollWidth;
-    textOverflows = textBox.scrollWidth > textBox.clientWidth;
-  });
 
   // Accent colour (Scribe's Amber)
   const ACCENT = { r: 208, g: 139, b: 62 }; // #D08B3E
@@ -83,7 +63,7 @@
     animate();
 
     // Listen for style changes from backend
-    const styleUnlisten = await listen<IndicatorStyle | 'live'>('indicator-style', (event) => {
+    const styleUnlisten = await listen<IndicatorStyle>('indicator-style', (event) => {
       indicatorLog('Indicator style changed to:', event.payload);
       indicatorStyle = event.payload;
       // Re-setup canvas for new dimensions
@@ -94,20 +74,8 @@
     // Listen for the test event from backend
     const shownUnlisten = await listen('indicator-shown', (event) => {
       indicatorLog('===== RECEIVED indicator-shown TEST EVENT =====', event.payload);
-      liveSettled = '';
-      liveDraft = '';
     });
     unlisteners.push(shownUnlisten);
-
-    // Never log the payload: it is dictated text.
-    const liveTextUnlisten = await listen<{ settled?: string; draft?: string }>(
-      'recording-live-text',
-      (event) => {
-        liveSettled = event.payload?.settled ?? '';
-        liveDraft = event.payload?.draft ?? '';
-      }
-    );
-    unlisteners.push(liveTextUnlisten);
 
     // Listen for pipeline progress
     const progressUnlisten = await listen<{ state: string; message: string; deviceName?: string }>(
@@ -212,9 +180,7 @@
     // Clear canvas
     ctx.clearRect(0, 0, w, h);
 
-    if (indicatorStyle === 'live') {
-      drawLive(w, h);
-    } else if (indicatorStyle === 'pill') {
+    if (indicatorStyle === 'pill') {
       drawPill(w, h);
     } else {
       drawDot(w, h);
@@ -344,38 +310,6 @@
     }
   }
 
-  // ─── Live Rendering (compact mic + bars on the CSS pill) ───────────
-
-  function drawLive(w: number, h: number) {
-    if (!ctx) return;
-
-    const micAreaWidth = 24;
-    if (visualizerState === 'processing') {
-      processingPhase += 0.04;
-      const pulse = Math.sin(processingPhase * Math.PI) * 0.5 + 0.5;
-      drawPillMicIcon(h, micAreaWidth, 0.6 + pulse * 0.4);
-      drawPillProcessingDots(w, h);
-      return;
-    }
-
-    drawPillMicIcon(h, micAreaWidth);
-    if (visualizerState !== 'recording') return;
-
-    const barWidth = 3;
-    const start = micAreaWidth + 14;
-    const gap = (w - 4 - start - LIVE_BARS * barWidth) / (LIVE_BARS - 1);
-    const maxBarHeight = h - 8;
-    for (let i = 0; i < LIVE_BARS; i++) {
-      const bufIndex = (waveformIndex + WAVEFORM_BARS - LIVE_BARS + i) % WAVEFORM_BARS;
-      const barHeight = Math.max(4, (waveformHistory[bufIndex] ?? 0) * maxBarHeight);
-      const x = start + i * (barWidth + gap);
-      ctx.beginPath();
-      ctx.roundRect(x, (h - barHeight) / 2, barWidth, barHeight, barWidth / 2);
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.4 + (i / LIVE_BARS) * 0.6})`;
-      ctx.fill();
-    }
-  }
-
   function drawPillBackground(w: number, h: number, radius: number, opacity: number = 1) {
     if (!ctx) return;
     ctx.beginPath();
@@ -497,21 +431,11 @@
 <div
   class="indicator-container"
   class:pill={indicatorStyle === 'pill'}
-  class:live={isLive}
   onclick={handleStop}
-  style:width={isLive ? '100vw' : `${canvasWidth}px`}
-  style:height={isLive ? '100vh' : `${canvasHeight}px`}
+  style:width={`${canvasWidth}px`}
+  style:height={`${canvasHeight}px`}
 >
   <canvas bind:this={canvas} class="visualizer-canvas"></canvas>
-  {#if isLive}
-    <div class="live-text" class:fade={textOverflows} bind:this={textBox}>
-      {#if !liveSettled && !liveDraft}
-        <span class="placeholder">Listening…</span>
-      {:else}
-        <span class="settled">{liveSettled}</span><span class="draft">{liveDraft}</span>
-      {/if}
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -529,41 +453,6 @@
     justify-content: center;
     background: transparent;
     cursor: pointer;
-  }
-
-  .indicator-container.live {
-    box-sizing: border-box;
-    justify-content: flex-start;
-    gap: 8px;
-    padding: 0 20px 0 14px;
-    border-radius: 9999px;
-    background: rgba(28, 28, 30, 0.85);
-    overflow: hidden;
-  }
-
-  .live-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: pre;
-    font: 500 15px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    user-select: none;
-  }
-
-  .live-text.fade {
-    mask-image: linear-gradient(to right, transparent, black 32px);
-  }
-
-  .settled {
-    color: rgba(255, 255, 255, 0.95);
-  }
-
-  .draft {
-    color: rgba(255, 255, 255, 0.5);
-  }
-
-  .placeholder {
-    color: rgba(255, 255, 255, 0.4);
   }
 
   .visualizer-canvas {
