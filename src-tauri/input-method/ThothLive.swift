@@ -103,8 +103,12 @@ private func showMarked() {
     return
   }
   guard let activeClient, !liveText.isEmpty else { return }
+  // Styled as Apple Dictation draws its words: underlined, no background. A plain
+  // string leaves the style to the client, and Chromium-based apps highlight it.
+  let marked = NSAttributedString(
+    string: liveText, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
   activeClient.setMarkedText(
-    liveText, selectionRange: NSRange(location: (liveText as NSString).length, length: 0),
+    marked, selectionRange: NSRange(location: (liveText as NSString).length, length: 0),
     replacementRange: noRange)
   if !holdsMarks(activeClient) { markedClients.append(activeClient) }
 }
