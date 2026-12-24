@@ -1,10 +1,9 @@
 /**
- * History state management store using Svelte 5 runes.
- * Manages transcription records with search, filtering, and CRUD operations.
+ * The History window's records, trash and Short set.
  */
 
 import { invoke } from '@tauri-apps/api/core';
-import { formatDuration } from '#lib/utils/format.js';
+import { toast } from 'svelte-sonner';
 
 /** Transcription record structure matching SQLite backend */
 export interface TranscriptionRecord {
@@ -38,13 +37,17 @@ interface TranscriptionRecordRaw {
   enhancementDurationSeconds: number | null;
 }
 
-/** Pagination state for infinite scroll */
-interface PaginationState {
-  offset: number;
-  limit: number;
-  hasMore: boolean;
-  isLoading: boolean;
+interface TrashEntry {
+  id: string;
+  textPreview: string;
+  createdAt: string;
+  durationSeconds: number | null;
+  audioPath: string | null;
 }
+
+const PAGE_SIZE = 50;
+/** The backend reads a missing limit as 100, so "all" is a number. */
+const ALL = 1_000_000;
 
 /** Convert raw record from backend to typed record */
 function parseRecord(raw: TranscriptionRecordRaw): TranscriptionRecord {
@@ -64,299 +67,172 @@ function parseRecord(raw: TranscriptionRecordRaw): TranscriptionRecord {
   };
 }
 
-/** Create the history store with reactive state */
 function createHistoryStore() {
-  // Core state
-  let records = $state<TranscriptionRecord[]>([]);
-  let searchQuery = $state<string>('');
+  let records = $state.raw<TranscriptionRecord[]>([]);
+  let trash = $state.raw<TranscriptionRecord[]>([]);
+  let shortIds = $state.raw<ReadonlySet<string>>(new Set());
+  let total = $state(0);
+  let hasMore = $state(true);
   let selectedId = $state<string | null>(null);
-  let pagination = $state<PaginationState>({
-    offset: 0,
-    limit: 50,
-    hasMore: true,
-    isLoading: false,
-  });
-  let error = $state<string | null>(null);
 
-  // Debounce timer for search
-  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  const SEARCH_DEBOUNCE_MS = 300;
+  // One operation at a time, so a reload never lands over a page or a delete.
+  let queue: Promise<unknown> = Promise.resolve();
 
-  // Derived state
-  const filteredRecords = $derived.by(() => {
-    if (!searchQuery.trim()) {
-      return records;
-    }
-    const query = searchQuery.toLowerCase();
-    return records.filter(
-      (record) =>
-        record.text.toLowerCase().includes(query) ||
-        formatDate(record.timestamp).toLowerCase().includes(query)
-    );
-  });
-
-  const selectedRecord = $derived(
-    selectedId ? (records.find((r) => r.id === selectedId) ?? null) : null
-  );
-
-  const isEmpty = $derived(records.length === 0);
-  const hasResults = $derived(filteredRecords.length > 0);
-
-  /** Format date for display */
-  function formatDate(date: Date): string {
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-
-    if (days === 0) {
-      return date.toLocaleTimeString('en-AU', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } else if (days === 1) {
-      return 'Yesterday';
-    } else if (days < 7) {
-      return date.toLocaleDateString('en-AU', { weekday: 'long' });
-    } else {
-      return date.toLocaleDateString('en-AU', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      });
-    }
-  }
-
-  /** Load initial records from backend */
-  async function loadRecords(): Promise<void> {
-    pagination.isLoading = true;
-    error = null;
-
-    try {
-      const rawRecords = await invoke<TranscriptionRecordRaw[]>('list_all_transcriptions', {
-        offset: 0,
-        limit: pagination.limit,
-      });
-
-      records = rawRecords.map(parseRecord);
-      pagination.offset = records.length;
-      pagination.hasMore = rawRecords.length === pagination.limit;
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to load transcriptions';
-      console.error('Failed to load transcriptions:', e);
-    } finally {
-      pagination.isLoading = false;
-    }
-  }
-
-  /** Load more records for infinite scroll */
-  async function loadMore(): Promise<void> {
-    if (pagination.isLoading || !pagination.hasMore) {
-      return;
-    }
-
-    pagination.isLoading = true;
-    error = null;
-
-    try {
-      const rawRecords = await invoke<TranscriptionRecordRaw[]>('list_all_transcriptions', {
-        offset: pagination.offset,
-        limit: pagination.limit,
-      });
-
-      const newRecords = rawRecords.map(parseRecord);
-      records = [...records, ...newRecords];
-      pagination.offset += newRecords.length;
-      pagination.hasMore = rawRecords.length === pagination.limit;
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to load more transcriptions';
-      console.error('Failed to load more transcriptions:', e);
-    } finally {
-      pagination.isLoading = false;
-    }
-  }
-
-  /** Set search query with debouncing */
-  function setSearchQuery(query: string): void {
-    if (searchDebounceTimer) {
-      clearTimeout(searchDebounceTimer);
-    }
-
-    searchDebounceTimer = setTimeout(() => {
-      searchQuery = query;
-      searchDebounceTimer = null;
-    }, SEARCH_DEBOUNCE_MS);
-  }
-
-  /** Set search query immediately (no debounce) */
-  function setSearchQueryImmediate(query: string): void {
-    if (searchDebounceTimer) {
-      clearTimeout(searchDebounceTimer);
-      searchDebounceTimer = null;
-    }
-    searchQuery = query;
-  }
-
-  /** Select a record by ID */
-  function selectRecord(id: string | null): void {
-    selectedId = id;
-  }
-
-  /** Delete a record */
-  async function deleteRecord(id: string): Promise<boolean> {
-    try {
-      await invoke('delete_transcription_by_id', { id });
-
-      records = records.filter((r) => r.id !== id);
-
-      if (selectedId === id) {
-        selectedId = null;
+  function queued(failure: string, task: () => Promise<void>): Promise<boolean> {
+    const run = queue.then(async () => {
+      try {
+        await task();
+        return true;
+      } catch (e) {
+        console.error(`${failure}:`, e);
+        toast.error(`${failure}: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
       }
-
-      return true;
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to delete transcription';
-      console.error('Failed to delete transcription:', e);
-      return false;
-    }
+    });
+    queue = run;
+    return run;
   }
 
-  /** Delete multiple records */
-  async function deleteRecords(ids: string[]): Promise<boolean> {
-    try {
-      for (const id of ids) {
-        await invoke('delete_transcription_by_id', { id });
-      }
-
-      records = records.filter((r) => !ids.includes(r.id));
-
-      if (selectedId && ids.includes(selectedId)) {
-        selectedId = null;
-      }
-
-      return true;
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to delete transcriptions';
-      console.error('Failed to delete transcriptions:', e);
-      return false;
-    }
+  async function page(offset: number, limit: number): Promise<TranscriptionRecord[]> {
+    const raw = await invoke<TranscriptionRecordRaw[]>('list_all_transcriptions', {
+      offset,
+      limit,
+    });
+    hasMore = raw.length === limit;
+    return raw.map(parseRecord);
   }
 
-  /** Delete all transcriptions */
-  async function deleteAll(): Promise<boolean> {
-    try {
-      await invoke('delete_all_transcriptions_cmd');
-
-      records = [];
-      selectedId = null;
-      pagination = {
-        offset: 0,
-        limit: 50,
-        hasMore: false,
-        isLoading: false,
-      };
-
-      return true;
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to delete all transcriptions';
-      console.error('Failed to delete all transcriptions:', e);
-      return false;
-    }
+  async function count(): Promise<void> {
+    const stats = await invoke<{ totalCount: number }>('get_transcription_stats_cmd');
+    total = stats?.totalCount ?? records.length;
   }
 
-  /** Copy text to clipboard */
-  async function copyToClipboard(text: string): Promise<boolean> {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (e) {
-      console.error('Failed to copy to clipboard:', e);
-      return false;
-    }
+  async function readTrash(): Promise<void> {
+    const entries = await invoke<TrashEntry[]>('list_trash');
+    // Listed by when each was dictated, so the day headings run in order.
+    trash = (entries ?? [])
+      .map((entry) => ({
+        id: entry.id,
+        text: entry.textPreview,
+        timestamp: new Date(entry.createdAt),
+        duration: entry.durationSeconds ?? 0,
+        audioPath: entry.audioPath ?? undefined,
+      }))
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
   }
 
-  /** Add a new record (typically from recording completion) */
-  function addRecord(record: TranscriptionRecord): void {
-    // Add to beginning of list (most recent first)
-    records = [record, ...records];
-    pagination.offset += 1;
-  }
-
-  /** Update an existing record */
-  function updateRecord(id: string, updates: Partial<TranscriptionRecord>): void {
-    records = records.map((r) => (r.id === id ? { ...r, ...updates } : r));
-  }
-
-  /** Clear error state */
-  function clearError(): void {
-    error = null;
-  }
-
-  /** Reset store to initial state */
-  function reset(): void {
-    records = [];
-    searchQuery = '';
-    selectedId = null;
-    pagination = {
-      offset: 0,
-      limit: 50,
-      hasMore: true,
-      isLoading: false,
-    };
-    error = null;
+  function drop(ids: string[]): void {
+    const gone = new Set(ids);
+    records = records.filter((r) => !gone.has(r.id));
   }
 
   return {
-    // State (getters for reactive access)
     get records() {
       return records;
     },
-    get searchQuery() {
-      return searchQuery;
+    get trash() {
+      return trash;
+    },
+    get shortIds() {
+      return shortIds;
+    },
+    get total() {
+      return total;
+    },
+    get hasMore() {
+      return hasMore;
     },
     get selectedId() {
       return selectedId;
     },
-    get pagination() {
-      return pagination;
-    },
-    get error() {
-      return error;
+    select(id: string | null): void {
+      selectedId = id;
     },
 
-    // Derived state
-    get filteredRecords() {
-      return filteredRecords;
-    },
-    get selectedRecord() {
-      return selectedRecord;
-    },
-    get isEmpty() {
-      return isEmpty;
-    },
-    get hasResults() {
-      return hasResults;
+    /** Re-read what is loaded. A selection on the newest record follows the newest. */
+    reload: () =>
+      queued('Failed to load transcriptions', async () => {
+        const followsNewest = selectedId === null || selectedId === records[0]?.id;
+        const limit = hasMore || !records.length ? Math.max(PAGE_SIZE, records.length) : ALL;
+        records = await page(0, limit);
+        if (followsNewest) selectedId = records[0]?.id ?? null;
+        await count();
+        await readTrash();
+      }),
+
+    loadMore: () =>
+      queued('Failed to load more transcriptions', async () => {
+        if (!hasMore) return;
+        const known = new Set(records.map((r) => r.id));
+        const next = await page(records.length, PAGE_SIZE);
+        records = [...records, ...next.filter((r) => !known.has(r.id))];
+      }),
+
+    loadAll: () =>
+      queued('Failed to load transcriptions', async () => {
+        if (hasMore) records = await page(0, ALL);
+      }),
+
+    loadShort: () =>
+      queued('Failed to find short recordings', async () => {
+        const found = await invoke<{ id: string }[]>('get_cruft_candidates');
+        shortIds = new Set((found ?? []).map((c) => c.id));
+      }),
+
+    remove: (ids: string[]) =>
+      queued('Failed to delete', async () => {
+        for (const id of ids) {
+          await invoke('delete_transcription_by_id', { id });
+          drop([id]);
+        }
+        await count();
+      }),
+
+    removeAll: () =>
+      queued('Failed to clear history', async () => {
+        await invoke('delete_all_transcriptions_cmd');
+        records = [];
+        hasMore = false;
+        selectedId = null;
+        await count();
+      }),
+
+    quarantine: (ids: string[]) =>
+      queued('Failed to move to Trash', async () => {
+        await invoke('quarantine_recordings', { ids });
+        drop(ids);
+        await count();
+        await readTrash();
+      }),
+
+    restore: (id: string) =>
+      queued('Restore failed', async () => {
+        await invoke('restore_recordings', { ids: [id] });
+        records = await page(0, hasMore ? Math.max(PAGE_SIZE, records.length + 1) : ALL);
+        await count();
+        await readTrash();
+      }),
+
+    purge: (id: string) =>
+      queued('Delete failed', async () => {
+        await invoke('purge_trash', { ids: [id] });
+        await readTrash();
+      }),
+
+    update(id: string, updates: Partial<TranscriptionRecord>): void {
+      records = records.map((r) => (r.id === id ? { ...r, ...updates } : r));
     },
 
-    // Utility functions
-    formatDate,
-    formatDuration,
-
-    // Actions
-    loadRecords,
-    loadMore,
-    setSearchQuery,
-    setSearchQueryImmediate,
-    selectRecord,
-    deleteRecord,
-    deleteRecords,
-    deleteAll,
-    copyToClipboard,
-    addRecord,
-    updateRecord,
-    clearError,
-    reset,
+    async copy(text: string): Promise<void> {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast.success('Copied to clipboard');
+      } catch (e) {
+        console.error('Failed to copy to clipboard:', e);
+        toast.error('Could not copy to the clipboard');
+      }
+    },
   };
 }
 
-// Export singleton instance
 export const historyStore = createHistoryStore();

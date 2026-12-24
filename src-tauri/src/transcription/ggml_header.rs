@@ -3,7 +3,7 @@
 //! The manifest hand-types each model's capabilities — its languages, its
 //! type — and nothing checks those against the file that actually gets loaded
 //! (#107). A wrong entry there is invisible: the download works, the model
-//! loads, and the Models pane confidently states something untrue.
+//! loads, and the Speech tab confidently states something untrue.
 //!
 //! This reads the answer out of the file's own header instead. It is 48 bytes
 //! at the front of every `ggml-*.bin`, so probing costs one short read.

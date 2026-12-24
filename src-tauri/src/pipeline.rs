@@ -363,6 +363,32 @@ fn report_output<R: Runtime>(
 /// clipboard and corrupt the restored content.
 static OUTPUT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Paste `text` at the cursor and put the clipboard back. A failed paste leaves
+/// `text` on the clipboard for a manual one. `focus` brings the target forward;
+/// it runs once no dictation is being output, so nothing comes between the two.
+pub(crate) async fn paste_keeping_clipboard(
+    text: String,
+    focus: impl Future<Output = Result<(), crate::error::Error>>,
+) -> Result<(), crate::error::Error> {
+    let _output_guard = OUTPUT_LOCK.lock().await;
+    focus.await?;
+    let saved = clipboard::SavedClipboard::capture();
+    {
+        let _marks_held = transcription::live::hold_marks();
+        crate::text_insert::insert_text_by_paste(text, None)?;
+    }
+    if let Some(original) = saved {
+        tokio::time::sleep(tokio::time::Duration::from_millis(
+            clipboard::RESTORE_DELAY_MS,
+        ))
+        .await;
+        if let Err(e) = original.restore() {
+            tracing::warn!("Failed to restore clipboard: {}", e);
+        }
+    }
+    Ok(())
+}
+
 /// RAII guard that resets PIPELINE_RUNNING to false on drop.
 /// Used for recording capture only (not for processing).
 struct PipelineGuard;
@@ -424,7 +450,7 @@ pub fn pipeline_start_recording(app: AppHandle) -> Result<String, Error> {
                 tracing::warn!(target: TELEMETRY_TARGET, reason = "no_usable_model", "model_load_failure");
                 let _ = crate::recording_indicator::hide_recording_indicator(app.clone());
                 return Err(
-                "No transcription model is ready. Open Settings \u{2192} Models to download or repair one."
+                "No transcription model is ready. Open Settings \u{2192} Speech to download or repair one."
                     .to_string()
                     .into(),
             );
@@ -928,7 +954,7 @@ async fn run_transcription_pipeline(
                     "model_load_failure"
                 );
                 return Err(
-                    "No transcription model is ready. Open Settings \u{2192} Models to download or repair one."
+                    "No transcription model is ready. Open Settings \u{2192} Speech to download or repair one."
                         .to_string(),
                 );
             }
@@ -1469,7 +1495,7 @@ pub async fn pipeline_transcribe_file(
         if !transcription::is_transcription_ready() {
             if !transcription::download::check_model_downloaded(None) {
                 return Err(
-                "No transcription model downloaded. Open Settings \u{2192} Models to get started."
+                "No transcription model downloaded. Open Settings \u{2192} Speech to get started."
                     .to_string()
                     .into(),
             );
@@ -1594,7 +1620,7 @@ pub async fn pipeline_retranscribe(
         if !transcription::is_transcription_ready() {
             if !transcription::download::check_model_downloaded(None) {
                 return Err(
-                "No transcription model downloaded. Open Settings \u{2192} Models to get started."
+                "No transcription model downloaded. Open Settings \u{2192} Speech to get started."
                     .to_string()
                     .into(),
             );
@@ -1671,7 +1697,6 @@ pub async fn pipeline_retranscribe(
 /// The stop cue plays here, immediately before capture disarms, so it always
 /// matches the decided action. The record key's start cue is played by
 /// [`hotkey_toggle`] just before it calls this.
-#[tauri::command]
 pub async fn pipeline_toggle_recording(
     app: AppHandle,
     config: Option<PipelineConfig>,

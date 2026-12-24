@@ -1,27 +1,25 @@
 import { test, expect } from '@playwright/test';
 
 /**
- * Permanent delete from Insights' Trash asks first (UX audit 08/10/2026, §4):
- * the reversible "Move to Trash" had a confirmation while the irreversible
- * purge beside it fired on one click. Runs against the browser dev mock, whose
- * cruft candidates move into a mock trash.
+ * Permanent delete from the Trash asks first (UX audit 08/10/2026, §4): the
+ * reversible "Move to Trash" must never be safer than the irreversible purge.
+ * Runs against the browser dev mock.
  */
 test('deleting a trashed recording permanently needs a confirmation', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.settings-window')).toBeVisible({ timeout: 15_000 });
-  await page.locator('nav.sidebar button', { hasText: 'Insights' }).click();
+  await expect(page.getByRole('option').first()).toBeVisible({ timeout: 15_000 });
 
-  // Put one recording in the trash through the reversible path.
-  await page.getByRole('button', { name: 'Scan for cruft' }).click();
-  await page.getByText('Thank you.').click();
-  await page.getByRole('button', { name: 'Move 1 to Trash' }).click();
+  // Put one recording in the Trash through the reversible path.
+  await page.getByRole('button', { name: 'Short' }).click();
+  await page.getByRole('option', { name: /Thank you\./ }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Move to Trash' }).click();
-  await page.getByRole('button', { name: 'Trash (reversible)' }).click();
+  await page.getByRole('button', { name: /^Trash \(/ }).click();
 
-  const purge = page.getByTitle('Delete permanently').first();
-  const entries = page.getByTitle('Delete permanently');
+  const entries = page.getByRole('option');
+  await expect(entries.filter({ hasText: 'Thank you.' })).toHaveCount(1);
   const before = await entries.count();
-  expect(before).toBeGreaterThan(0);
+  const purge = page.getByRole('main').getByRole('button', { name: 'Delete permanently' });
 
   // One click only asks; cancelling keeps the entry.
   await purge.click();

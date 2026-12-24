@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { Toaster } from '@poodle64/ui/sonner';
-  import { ModeWatcher } from 'mode-watcher';
+  import { ModeWatcher, setMode } from 'mode-watcher';
   import type { Snippet } from 'svelte';
   import { installTauriMock } from '#lib/dev/tauri-mock.js';
   import { thothMockCommands } from '#lib/dev/thoth-mock-data.js';
@@ -26,6 +26,8 @@
   let { children }: Props = $props();
 
   onMount(async () => {
+    // The app's Appearance setting sets the native theme; pages only follow it.
+    setMode('system');
     try {
       await getCurrentWindow().setIcon('icons/128x128@2x.png');
     } catch {
@@ -34,7 +36,7 @@
   });
 </script>
 
-<ModeWatcher defaultMode="dark" />
+<ModeWatcher defaultMode="system" />
 
 {#if children}
   {@render children()}

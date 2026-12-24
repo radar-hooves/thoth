@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Open History from anywhere.** Command-Shift-H (Ctrl-Shift-H on Linux and Windows) opens your History to search; change the key under Settings, Recording.
+- **Paste back where you were.** On macOS, press Return on a result in History and Thoth pastes it into the app you came from.
+- **A light theme.** Choose System, Light or Dark under Settings, App, Appearance. Dark is the default.
+
+### Changed
+
+- **Thoth is two windows.** History holds your dictations, Statistics and file transcription; Settings has four tabs: Recording, Speech, Words and App, with the local API, word list sync and reset under App, Advanced.
+- **A Mac menu bar.** Transcribe File, Export, Find, History and Statistics are in the menus at the top of the screen.
+
 ## [2026.12.8] - 2026-12-22
 
 ### Changed

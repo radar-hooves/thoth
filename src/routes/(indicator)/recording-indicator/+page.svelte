@@ -4,7 +4,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import type { IndicatorStyle } from '#lib/stores/config.svelte.js';
 
-  // Helper to emit logs to main window (since this window's console is separate)
+  // Relayed to the app page, since this window has its own console.
   function indicatorLog(...args: unknown[]) {
     const message = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
     console.log('[Indicator]', message);
@@ -439,41 +439,44 @@
   }
 </script>
 
-{#if notice}
-  <div class="notice" role="alert">
-    <span class="notice-icon" aria-hidden="true">
-      <svg
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-        <path d="M12 9v4M12 17h.01" />
-      </svg>
-    </span>
-    <div class="notice-text">
-      <p class="notice-title">{notice.title}</p>
-      <p class="notice-detail">{notice.detail}</p>
+<!-- The indicator floats over anything, so it takes the dark tokens in either appearance. -->
+<div class="dark contents">
+  {#if notice}
+    <div class="notice" role="alert">
+      <span class="notice-icon" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+          <path d="M12 9v4M12 17h.01" />
+        </svg>
+      </span>
+      <div class="notice-text">
+        <p class="notice-title">{notice.title}</p>
+        <p class="notice-detail">{notice.detail}</p>
+      </div>
     </div>
-  </div>
-{/if}
+  {/if}
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="indicator-container"
-  class:pill={indicatorStyle === 'pill'}
-  class:hidden={notice !== null}
-  onclick={handleStop}
-  style:width={`${canvasWidth}px`}
-  style:height={`${canvasHeight}px`}
->
-  <canvas bind:this={canvas} class="visualizer-canvas"></canvas>
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="indicator-container"
+    class:pill={indicatorStyle === 'pill'}
+    class:hidden={notice !== null}
+    onclick={handleStop}
+    style:width={`${canvasWidth}px`}
+    style:height={`${canvasHeight}px`}
+  >
+    <canvas bind:this={canvas} class="visualizer-canvas"></canvas>
+  </div>
 </div>
 
 <style>

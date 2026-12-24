@@ -1,8 +1,8 @@
 /**
  * Settings state management for Thoth
  *
- * Manages application settings including audio device enumeration
- * and provides convenience methods for updating config.
+ * Audio device enumeration and selection, and the config changes the menu bar
+ * makes while a window is open.
  * Persistence is handled by the configStore (backed by ~/.thoth/config.json).
  */
 
@@ -24,8 +24,7 @@ export interface AudioDevice {
 /**
  * Create a settings store for managing application settings
  *
- * This store wraps the configStore and adds audio device enumeration
- * and convenience methods for common settings operations.
+ * Wraps the configStore and adds audio device enumeration.
  */
 export function createSettingsStore() {
   let audioDevices = $state<AudioDevice[]>([]);
@@ -37,7 +36,6 @@ export function createSettingsStore() {
   let devicesChangedUnlisten: UnlistenFn | null = null;
   let promptChangedUnlisten: UnlistenFn | null = null;
   let enhancementToggledUnlisten: UnlistenFn | null = null;
-  let trayRebuildUnlisten: UnlistenFn | null = null;
 
   /**
    * Load available audio input devices from the backend
@@ -88,47 +86,6 @@ export function createSettingsStore() {
   }
 
   /**
-   * Get the currently selected device, or the default device if none selected
-   */
-  function getSelectedDevice(): AudioDevice | null {
-    const deviceId = configStore.audio.deviceId;
-    if (deviceId) {
-      return audioDevices.find((d) => d.id === deviceId) ?? null;
-    }
-    return audioDevices.find((d) => d.is_default) ?? null;
-  }
-
-  /**
-   * Reset audio device selection to system default
-   */
-  async function resetAudioDevice(): Promise<void> {
-    await selectAudioDevice(null);
-  }
-
-  /**
-   * Set whether to auto-paste transcription to active app
-   */
-  async function setAutoPaste(enabled: boolean): Promise<void> {
-    configStore.updateTranscription('autoPaste', enabled);
-    await configStore.save();
-  }
-
-  /**
-   * Set whether to auto-copy transcription to clipboard
-   */
-  async function setAutoCopy(enabled: boolean): Promise<void> {
-    configStore.updateTranscription('autoCopy', enabled);
-    await configStore.save();
-  }
-
-  /**
-   * Reset all settings to defaults
-   */
-  async function resetToDefaults(): Promise<void> {
-    await configStore.reset();
-  }
-
-  /**
    * Initialise the store by loading config, devices, and syncing with backend
    */
   async function initialise(): Promise<void> {
@@ -162,15 +119,6 @@ export function createSettingsStore() {
     enhancementToggledUnlisten = await listen<boolean>('enhancement-toggled', (event) => {
       configStore.updateEnhancement('enabled', event.payload);
     });
-
-    // Rebuild the tray when a shortcut handler requests it (e.g. enhancement toggle shortcut)
-    trayRebuildUnlisten = await listen('tray-rebuild-needed', async () => {
-      try {
-        await invoke('refresh_tray_menu');
-      } catch (e) {
-        console.warn('Failed to refresh tray menu:', e);
-      }
-    });
   }
 
   /**
@@ -193,10 +141,6 @@ export function createSettingsStore() {
       enhancementToggledUnlisten();
       enhancementToggledUnlisten = null;
     }
-    if (trayRebuildUnlisten) {
-      trayRebuildUnlisten();
-      trayRebuildUnlisten = null;
-    }
   }
 
   return {
@@ -215,22 +159,11 @@ export function createSettingsStore() {
     get error() {
       return error;
     },
-    get autoCopy() {
-      return configStore.transcription.autoCopy;
-    },
-    get autoPaste() {
-      return configStore.transcription.autoPaste;
-    },
     get isInitialised() {
       return isInitialised;
     },
     loadAudioDevices,
     selectAudioDevice,
-    getSelectedDevice,
-    resetAudioDevice,
-    setAutoCopy,
-    setAutoPaste,
-    resetToDefaults,
     initialise,
     cleanup,
   };

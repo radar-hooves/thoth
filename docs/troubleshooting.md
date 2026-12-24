@@ -14,7 +14,7 @@ You press the record key (right Shift on macOS, F13 elsewhere by default) and no
 
 Diagnosis: Thoth starts listening for the key once it has the **Accessibility** permission (macOS 27: **Device Control and Data Access**).
 
-Fix: on Thoth's Overview page, click **Grant** next to Permissions and switch Thoth on when System Settings opens. The key works as soon as the switch is on; no restart is needed.
+Fix: in Thoth's **Settings > Recording**, click **Grant** under **Finish setup** and switch Thoth on when System Settings opens. The key works as soon as the switch is on; no restart is needed.
 
 ### Linux (X11 vs Wayland)
 
@@ -39,7 +39,7 @@ Thoth transcribes fine (you can see it in history), but the text never lands whe
 
 Diagnosis: typing into another app, or sending a paste keystroke, counts as controlling your computer, which needs the **Accessibility** permission.
 
-Fix: click **Grant** on Thoth's Overview page and switch Thoth on (the same switch as for the hotkey).
+Fix: click **Grant** under **Finish setup** in **Settings > Recording** and switch Thoth on (the same switch as for the hotkey).
 
 ### Linux
 
@@ -57,8 +57,8 @@ The words are recorded but the text is inaccurate, scrambled, or full of mishear
 
 Diagnosis and fix, from most to least common:
 
-- **No model, or the wrong one, is loaded.** Transcription needs a speech model downloaded to `~/.thoth/models/`. Open Thoth's model management screen and confirm a model is downloaded and selected; download one if not.
-- **The wrong microphone is selected.** If Thoth is listening to the wrong device (a built-in mic across the room, say) accuracy collapses. Check the selected input device in settings and pick the mic you actually speak into.
+- **No model, or the wrong one, is loaded.** Transcription needs a speech model downloaded to `~/.thoth/models/`. Open **Settings > Speech** and confirm a model is downloaded and selected; download one if not.
+- **The wrong microphone is selected.** If Thoth is listening to the wrong device (a built-in mic across the room, say) accuracy collapses. Check the input device under **Settings > Recording** and pick the mic you actually speak into.
 - **Background noise.** Fans, music, or a noisy room degrade recognition. Move somewhere quieter or use a closer microphone (a headset or lapel mic helps a lot).
 - **Names, acronyms, and jargon are misheard.** Speech models are phonetic; they will spell unfamiliar words by sound. This is expected, not a bug. The fix is to teach Thoth the correct spellings once. See [the dictionary guide](dictionary.md): the personal dictionary does exact find-and-replace, and the canonical-term registry snaps phonetic variants of a term back to the right spelling so you register a name once and all its mishearings resolve to it.
 
@@ -68,8 +68,8 @@ You record, but nothing is captured, or no text comes back.
 
 Diagnosis and fix:
 
-- **No microphone, or the chosen one is gone.** If your selected mic is unplugged or unavailable, Thoth falls back to the system default device and shows a one-time notice ("Your selected microphone is unavailable; recording from the system default device"). If that notice appears, reselect your intended mic in settings. Thoth never changes your system's default device; it only reads from whichever device you pick.
-- **No text came back.** A recording with speech in it is kept and listed in History as "No words came back": select it and press **Redo**. A recording with no speech is deleted. From three seconds up, Thoth plays the error sound and says which in the recording indicator; "No speech heard" means check the mic selection, that you are unmuted, and that the indicator responds while you talk.
+- **No microphone, or the chosen one is gone.** If your selected mic is unplugged or unavailable, Thoth falls back to the system default device and shows a one-time notice ("Your selected microphone is unavailable; recording from the system default device"). If that notice appears, reselect your intended mic under **Settings > Recording**. Thoth never changes your system's default device; it only reads from whichever device you pick.
+- **No text came back.** A recording with speech in it is kept and listed in the History window as "No words came back": select it and press **Redo**. A recording with no speech is deleted. From three seconds up, Thoth plays the error sound and says which in the recording indicator; "No speech heard" means check the mic selection, that you are unmuted, and that the indicator responds while you talk.
 - **Leading silence is trimmed automatically.** Thoth uses voice-activity detection to trim quiet at the start of a recording so transcription starts on your first word. This is normal and does not remove speech; the end of the recording is never trimmed.
 
 ## GPU acceleration is not being used (Linux)
@@ -91,7 +91,7 @@ Fix:
 
 Diagnosis: macOS ties each grant to the signature of the app that received it. Releases are signed with one certificate, so updates keep their grants; a build signed differently (an old release, or one built on another machine) leaves a switch that looks on but is not honoured.
 
-Fix: click **Grant** on the Overview page. Thoth clears its own stale entry and macOS asks again; switch Thoth on. No administrator password is involved.
+Fix: click **Grant** under **Finish setup** in **Settings > Recording**. Thoth clears its own stale entry and macOS asks again; switch Thoth on. No administrator password is involved.
 
 ## Where is my data, and how do I uninstall
 

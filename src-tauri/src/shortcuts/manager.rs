@@ -31,6 +31,7 @@ pub mod shortcut_ids {
     pub const TOGGLE_RECORDING_ALT: &str = "toggle_recording_alt";
     pub const COPY_LAST_TRANSCRIPTION: &str = "copy_last_transcription";
     pub const TOGGLE_ENHANCEMENT: &str = "toggle_enhancement";
+    pub const OPEN_HISTORY: &str = "open_history";
 }
 
 /// Global shortcut manager instance
@@ -61,8 +62,26 @@ fn get_manager() -> &'static RwLock<ShortcutManagerState> {
     MANAGER.get_or_init(|| RwLock::new(ShortcutManagerState::new()))
 }
 
+/// What a shortcut id does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShortcutAction {
+    CopyLast,
+    ToggleEnhancement,
+    OpenHistory,
+    Recording,
+}
+
+fn action_for(shortcut_id: &str) -> ShortcutAction {
+    match shortcut_id {
+        shortcut_ids::COPY_LAST_TRANSCRIPTION => ShortcutAction::CopyLast,
+        shortcut_ids::TOGGLE_ENHANCEMENT => ShortcutAction::ToggleEnhancement,
+        shortcut_ids::OPEN_HISTORY => ShortcutAction::OpenHistory,
+        _ => ShortcutAction::Recording,
+    }
+}
+
 /// Run the action bound to a shortcut id: start or stop recording, copy the
-/// last transcription, or toggle enhancement.
+/// last transcription, toggle enhancement, or show History.
 ///
 /// This is the single source of truth for what a shortcut *does*, independent
 /// of how the press was detected. The Tauri global-shortcut plugin (macOS and
@@ -193,60 +212,22 @@ pub(crate) fn dispatch_shortcut_action<R: Runtime>(
 
     tracing::info!("Shortcut {:?}: {}", edge, shortcut_id);
 
-    // Handle copy-last-transcription directly in Rust (no frontend round-trip).
-    if shortcut_id == shortcut_ids::COPY_LAST_TRANSCRIPTION {
-        match crate::clipboard::copy_last_transcription() {
+    // Recording is started and stopped here in Rust, in order, with no round
+    // trip through a window. A hold-to-record release is a stop, never a toggle
+    // (#111): a toggle would START a recording if the press had failed.
+    match action_for(shortcut_id) {
+        ShortcutAction::CopyLast => match crate::clipboard::copy_last_transcription() {
             Ok(true) => tracing::info!("Copied last transcription to clipboard"),
             Ok(false) => tracing::info!("No transcriptions to copy"),
             Err(e) => tracing::error!("Failed to copy last transcription: {}", e),
-        }
-        return;
+        },
+        ShortcutAction::ToggleEnhancement => crate::tray::handle_toggle_enhancement_shortcut(app),
+        ShortcutAction::OpenHistory => crate::menus::show_history(app, "history"),
+        ShortcutAction::Recording => crate::pipeline::hotkey_toggle(match edge {
+            Edge::Press => crate::pipeline::ToggleIntent::Toggle,
+            Edge::Release => crate::pipeline::ToggleIntent::StopOnly,
+        }),
     }
-
-    // Handle toggle-enhancement directly in Rust (no frontend round-trip).
-    if shortcut_id == shortcut_ids::TOGGLE_ENHANCEMENT {
-        crate::tray::handle_toggle_enhancement_shortcut(app);
-        return;
-    }
-
-    // Everything left is a recording shortcut: Rust starts and stops it, in
-    // order, with no round trip through the settings window. A hold-to-record
-    // release is a stop, never a toggle (#111): a toggle would START a
-    // recording if the press had failed.
-    crate::pipeline::hotkey_toggle(match edge {
-        Edge::Press => crate::pipeline::ToggleIntent::Toggle,
-        Edge::Release => crate::pipeline::ToggleIntent::StopOnly,
-    });
-}
-
-/// Get the default shortcuts for Thoth
-pub fn get_defaults() -> Vec<ShortcutInfo> {
-    vec![
-        ShortcutInfo {
-            id: shortcut_ids::TOGGLE_RECORDING.to_string(),
-            accelerator: "F13".to_string(),
-            description: "Toggle recording (push-to-talk)".to_string(),
-            is_enabled: false,
-        },
-        ShortcutInfo {
-            id: shortcut_ids::COPY_LAST_TRANSCRIPTION.to_string(),
-            accelerator: "F14".to_string(),
-            description: "Copy last transcription to clipboard".to_string(),
-            is_enabled: false,
-        },
-        ShortcutInfo {
-            id: shortcut_ids::TOGGLE_RECORDING_ALT.to_string(),
-            accelerator: "ShiftRight".to_string(),
-            description: "Toggle recording (alternative)".to_string(),
-            is_enabled: false,
-        },
-        ShortcutInfo {
-            id: shortcut_ids::TOGGLE_ENHANCEMENT.to_string(),
-            accelerator: String::new(),
-            description: "Toggle AI enhancement".to_string(),
-            is_enabled: false,
-        },
-    ]
 }
 
 /// Register a global shortcut with the given ID and accelerator
@@ -324,9 +305,7 @@ pub fn register<R: Runtime>(
 
 /// Record a shortcut in the manager state without binding it with the OS.
 ///
-/// Used on Wayland, where the XDG portal owns the actual binding: the manager
-/// still needs to know the shortcut exists so listing and unregistration behave
-/// consistently with the X11/macOS paths.
+/// Used on Wayland, where the XDG portal owns the actual binding.
 pub fn record_shortcut(id: String, accelerator: String, description: String) {
     let info = ShortcutInfo {
         id: id.clone(),
@@ -340,12 +319,6 @@ pub fn record_shortcut(id: String, accelerator: String, description: String) {
 /// Clear all recorded shortcuts without OS unbind calls (Wayland book-keeping).
 pub fn clear_shortcuts() {
     get_manager().write().shortcuts.clear();
-}
-
-/// List all currently registered shortcuts
-pub fn list_registered() -> Vec<ShortcutInfo> {
-    let manager = get_manager().read();
-    manager.shortcuts.values().cloned().collect()
 }
 
 /// Unregister all shortcuts
@@ -369,35 +342,27 @@ pub fn unregister_all<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// Anything not named here starts a recording.
     #[test]
-    fn test_get_defaults_returns_expected_shortcuts() {
-        let defaults = get_defaults();
-
-        assert_eq!(defaults.len(), 4);
-
-        let toggle = defaults
-            .iter()
-            .find(|s| s.id == shortcut_ids::TOGGLE_RECORDING);
-        assert!(toggle.is_some());
-        assert_eq!(toggle.unwrap().accelerator, "F13");
-
-        let copy = defaults
-            .iter()
-            .find(|s| s.id == shortcut_ids::COPY_LAST_TRANSCRIPTION);
-        assert!(copy.is_some());
-        assert_eq!(copy.unwrap().accelerator, "F14");
-
-        let alt = defaults
-            .iter()
-            .find(|s| s.id == shortcut_ids::TOGGLE_RECORDING_ALT);
-        assert!(alt.is_some());
-        assert_eq!(alt.unwrap().accelerator, "ShiftRight");
-
-        let enh = defaults
-            .iter()
-            .find(|s| s.id == shortcut_ids::TOGGLE_ENHANCEMENT);
-        assert!(enh.is_some());
-        assert_eq!(enh.unwrap().accelerator, "");
+    fn only_the_recording_shortcuts_reach_the_recorder() {
+        assert_eq!(
+            action_for(shortcut_ids::OPEN_HISTORY),
+            ShortcutAction::OpenHistory
+        );
+        assert_eq!(
+            action_for(shortcut_ids::COPY_LAST_TRANSCRIPTION),
+            ShortcutAction::CopyLast
+        );
+        assert_eq!(
+            action_for(shortcut_ids::TOGGLE_ENHANCEMENT),
+            ShortcutAction::ToggleEnhancement
+        );
+        for id in [
+            shortcut_ids::TOGGLE_RECORDING,
+            shortcut_ids::TOGGLE_RECORDING_ALT,
+        ] {
+            assert_eq!(action_for(id), ShortcutAction::Recording, "{id}");
+        }
     }
 
     #[test]
@@ -457,6 +422,7 @@ mod tests {
         for id in [
             shortcut_ids::COPY_LAST_TRANSCRIPTION,
             shortcut_ids::TOGGLE_ENHANCEMENT,
+            shortcut_ids::OPEN_HISTORY,
         ] {
             assert!(!release_acts(RecordingMode::HoldToRecord, id, None), "{id}");
             assert!(!release_acts(RecordingMode::Toggle, id, None), "{id}");

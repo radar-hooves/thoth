@@ -56,12 +56,12 @@ async function remove(from: string) {
 
 async function edit(from: string, to: string) {
   await fireEvent.click(within(rowOf(from)).getByTitle('Edit entry'));
-  await fireEvent.input(screen.getByPlaceholderText('Replacement text...'), {
+  await fireEvent.input(screen.getByPlaceholderText('Written as…'), {
     target: { value: to },
   });
 }
 
-const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Update Entry' }));
+const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Update' }));
 
 describe('DictionaryEditor against a list replaced underneath it', () => {
   beforeEach(() => vi.clearAllMocks());

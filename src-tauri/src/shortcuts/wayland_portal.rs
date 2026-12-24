@@ -55,8 +55,8 @@ static PORTAL_STARTED: OnceLock<()> = OnceLock::new();
 ///
 /// Modifier-only and toggle-enhancement shortcuts are intentionally omitted: a
 /// bare modifier cannot be expressed as a portal trigger, and the portal dialog
-/// is heavyweight enough that we only register the recording toggles users
-/// actually press. The frontend can request more later through the same path.
+/// is heavyweight enough that we only register the shortcuts users actually
+/// press. The frontend can request more later through the same path.
 fn requested_shortcuts() -> Vec<NewShortcut> {
     vec![
         NewShortcut::new(shortcut_ids::TOGGLE_RECORDING, "Toggle recording")
@@ -66,6 +66,8 @@ fn requested_shortcuts() -> Vec<NewShortcut> {
             "Copy last transcription",
         )
         .preferred_trigger(Some("F14")),
+        NewShortcut::new(shortcut_ids::OPEN_HISTORY, "Open History")
+            .preferred_trigger(Some("CTRL+SHIFT+h")),
     ]
 }
 

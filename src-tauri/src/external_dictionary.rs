@@ -421,9 +421,8 @@ fn device_name(configured: &str) -> String {
 async fn resolve_password(helper: &str) -> Result<String, String> {
     let helper = helper.trim();
     if helper.is_empty() {
-        return read_secret(PASSWORD_FILE).ok_or_else(|| {
-            "No password is stored — enter it in Settings → Integrations".to_string()
-        });
+        return read_secret(PASSWORD_FILE)
+            .ok_or_else(|| "No password is stored — enter it in Settings → App".to_string());
     }
     run_helper(helper, HELPER_TIMEOUT).await
 }

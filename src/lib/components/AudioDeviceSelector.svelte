@@ -3,16 +3,13 @@
   import { invoke } from '@tauri-apps/api/core';
   import { toast } from 'svelte-sonner';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-  import { settingsStore } from '../stores/settings.svelte';
   import { Button } from '@poodle64/ui/button';
-  import * as Select from '@poodle64/ui/select';
-  import { Alert, AlertDescription } from '@poodle64/ui/alert';
-  import { Select as SelectPrimitive } from 'bits-ui';
+  import { SettingsGroup } from '@poodle64/ui/settings-window';
+  import { SettingsRow } from '@poodle64/ui/settings-row';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import Mic from '@lucide/svelte/icons/mic';
-  import MicOff from '@lucide/svelte/icons/mic-off';
-  import AlertCircle from '@lucide/svelte/icons/alert-circle';
+  import { settingsStore } from '../stores/settings.svelte';
   import { bannerText, friendlyNameFromId } from '../audio-device';
+  import CompactSelect from '../windows/settings/CompactSelect.svelte';
 
   interface AudioLevelEvent {
     rms: number;
@@ -20,70 +17,64 @@
   }
 
   const MIN_DB = -60;
-  const MAX_DB = 0;
-
-  let isPreviewActive = $state(false);
-  let currentLevel = $state(0);
-  let peakLevel = $state(0);
-  let unlisten: UnlistenFn | null = null;
-
+  /** A null device id is the system default; the select needs a non-empty value to show a label. */
   const DEFAULT_VALUE = '__system_default__';
 
-  let resolution = $derived(settingsStore.resolution);
-  let banner = $derived(
+  let previewing = $state(false);
+  let level = $state(0);
+  let peak = $state(0);
+  let unlisten: UnlistenFn | null = null;
+  /** Counts tests, so one stopped while still starting closes the microphone again. */
+  let generation = 0;
+
+  const resolution = $derived(settingsStore.resolution);
+  const banner = $derived(
     resolution ? bannerText(resolution, settingsStore.selectedDeviceId) : null
   );
-
-  function linearToMeterPosition(linear: number): number {
-    if (linear <= 0) return 0;
-    const db = 20 * Math.log10(linear);
-    const normalized = (db - MIN_DB) / (MAX_DB - MIN_DB);
-    return Math.max(0, Math.min(1, normalized));
-  }
-
-  let meterLevel = $derived(linearToMeterPosition(currentLevel));
-  let meterPeak = $derived(linearToMeterPosition(peakLevel));
-
-  /** A null device id is the system default; the select needs a non-empty value to show a label. */
-  let selectValue = $derived(settingsStore.selectedDeviceId ?? DEFAULT_VALUE);
+  /** Said only when the device in use needs explaining. */
+  const warning = $derived(
+    banner && (!banner.ok || resolution?.reason === 'bluetooth_avoided')
+      ? `${banner.title}: ${banner.detail}`
+      : undefined
+  );
 
   /** The saved device when it is not connected, so the select can still name it. */
-  let missingDevice = $derived(
+  const missingDevice = $derived(
     resolution?.saved_missing && settingsStore.selectedDeviceId
       ? {
-          id: settingsStore.selectedDeviceId,
+          value: settingsStore.selectedDeviceId,
           label: `${friendlyNameFromId(settingsStore.selectedDeviceId) ?? 'Saved microphone'} (not connected)`,
         }
       : null
   );
+  const defaultDevice = $derived(settingsStore.audioDevices.find((d) => d.is_default));
+  const options = $derived([
+    {
+      value: DEFAULT_VALUE,
+      label: defaultDevice ? `System default (${defaultDevice.name})` : 'System default',
+    },
+    ...(missingDevice ? [missingDevice] : []),
+    ...settingsStore.audioDevices.map((d) => ({ value: d.id, label: d.name })),
+  ]);
 
-  onMount(async () => {
-    await settingsStore.loadAudioDevices();
-  });
-
-  onDestroy(async () => {
-    await stopPreview();
-  });
-
-  async function handleDeviceChange(value: string | undefined): Promise<void> {
-    const resolved = value === DEFAULT_VALUE || value === undefined ? null : value;
-    await settingsStore.selectAudioDevice(resolved);
-    if (isPreviewActive) {
-      await restartPreview();
-    }
+  function meter(linear: number): number {
+    if (linear <= 0) return 0;
+    return Math.max(0, Math.min(1, (20 * Math.log10(linear) - MIN_DB) / -MIN_DB));
   }
 
-  async function startPreview(): Promise<void> {
-    if (isPreviewActive) return;
+  async function startPreview() {
+    const mine = ++generation;
+    previewing = true;
     try {
-      unlisten = await listen<AudioLevelEvent>('audio-level', (event) => {
-        currentLevel = event.payload.rms;
-        peakLevel = event.payload.peak;
+      const stop = await listen<AudioLevelEvent>('audio-level', (event) => {
+        level = event.payload.rms;
+        peak = event.payload.peak;
       });
-      await invoke('start_audio_preview', {
-        deviceId: settingsStore.selectedDeviceId,
-      });
-      isPreviewActive = true;
+      if (mine !== generation) return stop();
+      unlisten = stop;
+      await invoke('start_audio_preview', { deviceId: settingsStore.selectedDeviceId });
+      // Stopped while opening, and not restarted since: close what has just opened.
+      if (mine !== generation && !previewing) await invoke('stop_audio_preview');
     } catch (e) {
       toast.error('Microphone test failed', {
         description: e instanceof Error ? e.message : String(e),
@@ -92,35 +83,30 @@
     }
   }
 
-  async function stopPreview(): Promise<void> {
-    if (unlisten) {
-      unlisten();
-      unlisten = null;
-    }
+  async function stopPreview() {
+    if (!previewing) return;
+    generation += 1;
+    previewing = false;
+    level = 0;
+    peak = 0;
+    unlisten?.();
+    unlisten = null;
     try {
       await invoke('stop_audio_preview');
     } catch (e) {
       console.error('Failed to stop audio preview:', e);
     }
-    isPreviewActive = false;
-    currentLevel = 0;
-    peakLevel = 0;
   }
 
-  async function togglePreview(): Promise<void> {
-    if (isPreviewActive) {
+  async function chooseDevice(value: string) {
+    await settingsStore.selectAudioDevice(value === DEFAULT_VALUE ? null : value);
+    if (previewing) {
       await stopPreview();
-    } else {
       await startPreview();
     }
   }
 
-  async function restartPreview(): Promise<void> {
-    await stopPreview();
-    await startPreview();
-  }
-
-  async function refreshDevices(): Promise<void> {
+  async function refreshDevices() {
     await settingsStore.loadAudioDevices();
     if (!settingsStore.error) {
       const n = settingsStore.audioDevices.length;
@@ -128,153 +114,75 @@
     }
   }
 
-  /** Build the display label for the system default option */
-  let defaultOptionLabel = $derived.by(() => {
-    const def = settingsStore.audioDevices.find((d) => d.is_default);
-    return def ? `System Default (${def.name})` : 'System Default';
-  });
+  onMount(() => void settingsStore.loadAudioDevices());
+  onDestroy(() => void stopPreview());
 </script>
 
-<div class="flex flex-col gap-5">
-  <!-- Device status banner -->
-  {#if banner}
-  <div
-    class="flex items-center gap-3 rounded-lg border px-4 py-3 {banner.ok
-      ? 'border-green-500/40 bg-green-500/5'
-      : 'border-yellow-500/40 bg-yellow-500/5'}"
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'hidden') void stopPreview();
+  }}
+/>
+
+<SettingsGroup title="Microphone">
+  <SettingsRow
+    label="Input device"
+    controlId="audio-device-select"
+    description={settingsStore.error ?? warning}
   >
-    <div class="shrink-0 size-5 {banner.ok ? 'text-green-500' : 'text-yellow-500'}">
-      {#if banner.ok}
-        <Mic class="size-5" />
-      {:else}
-        <MicOff class="size-5" />
+    <CompactSelect
+      id="audio-device-select"
+      label="Input device"
+      value={settingsStore.selectedDeviceId ?? DEFAULT_VALUE}
+      {options}
+      onchange={chooseDevice}
+      disabled={settingsStore.isLoadingDevices}
+      class="w-80"
+    />
+    <Button
+      variant="outline"
+      size="icon-sm"
+      onclick={refreshDevices}
+      disabled={settingsStore.isLoadingDevices}
+      title="Refresh device list"
+      aria-label="Refresh device list"
+    >
+      <RefreshCw class={settingsStore.isLoadingDevices ? 'animate-spin' : ''} />
+    </Button>
+  </SettingsRow>
+  <SettingsRow label="Input level">
+    <span class="text-muted-foreground text-xs">-60 dB</span>
+    <div
+      class="bg-muted relative h-1.5 w-36 overflow-hidden rounded-full"
+      role="meter"
+      aria-label="Input level"
+      aria-valuemin={MIN_DB}
+      aria-valuemax={0}
+      aria-valuenow={Math.round(MIN_DB * (1 - meter(level)))}
+    >
+      <div class="meter-fill absolute inset-0" style:clip-path="inset(0 {100 - meter(level) * 100}% 0 0)"></div>
+      {#if previewing && meter(peak) > 0.01}
+        <div class="bg-foreground absolute top-0 h-full w-0.5" style:left="{meter(peak) * 100}%"></div>
       {/if}
     </div>
-    <div class="flex flex-col gap-0.5 flex-1 min-w-0">
-      <span
-        class="text-xs font-semibold uppercase tracking-wide {banner.ok
-          ? 'text-green-500'
-          : 'text-yellow-500'}"
-      >
-        {banner.title}
-      </span>
-      <span class="text-sm font-medium text-foreground">{banner.detail}</span>
-    </div>
-  </div>
-  {/if}
-
-  <!-- Device selector -->
-  <div class="flex flex-col gap-2">
-    <label class="text-sm font-medium text-muted-foreground" for="audio-device-select">
-      Input Device
-    </label>
-    <div class="flex gap-2 items-center">
-      {#key `${settingsStore.audioDevices.length}:${missingDevice?.id}`}
-        <Select.Root
-          type="single"
-          value={selectValue}
-          onValueChange={handleDeviceChange}
-          disabled={settingsStore.isLoadingDevices}
-          items={[
-            { value: DEFAULT_VALUE, label: defaultOptionLabel },
-            ...(missingDevice ? [{ value: missingDevice.id, label: missingDevice.label }] : []),
-            ...settingsStore.audioDevices.map((d) => ({
-              value: d.id,
-              label: `${d.name}${d.is_default ? ' (Default)' : ''}`,
-            })),
-          ]}
-        >
-          <Select.Trigger id="audio-device-select" class="flex-1">
-            <SelectPrimitive.Value placeholder="Select device…" />
-          </Select.Trigger>
-          <Select.Content>
-            <Select.Item value={DEFAULT_VALUE} label={defaultOptionLabel}>
-              {defaultOptionLabel}
-            </Select.Item>
-            {#if missingDevice}
-              <Select.Item value={missingDevice.id} label={missingDevice.label}>
-                {missingDevice.label}
-              </Select.Item>
-            {/if}
-            {#each settingsStore.audioDevices as device (device.id)}
-              <Select.Item
-                value={device.id}
-                label="{device.name}{device.is_default ? ' (Default)' : ''}"
-              >
-                {device.name}{device.is_default ? ' (Default)' : ''}
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      {/key}
-      <Button
-        variant="ghost"
-        size="icon"
-        onclick={refreshDevices}
-        disabled={settingsStore.isLoadingDevices}
-        title="Refresh device list"
-      >
-        <RefreshCw class="size-4 {settingsStore.isLoadingDevices ? 'animate-spin' : ''}" />
-      </Button>
-    </div>
-  </div>
-
-  <!-- Audio preview section -->
-  <div class="flex flex-col gap-3 rounded-lg bg-muted/40 p-4">
-    <div class="flex items-center justify-between">
-      <span class="text-sm font-medium text-muted-foreground">Audio Preview</span>
-      <Button variant={isPreviewActive ? 'default' : 'secondary'} size="sm" onclick={togglePreview}>
-        {isPreviewActive ? 'Stop' : 'Test'}
-      </Button>
-    </div>
-
-    <!-- Level meter — kept bespoke (custom audio metering logic) -->
-    <div class="level-meter flex flex-col gap-1">
-      <div class="relative h-2 rounded-full bg-muted overflow-hidden">
-        <div
-          class="absolute inset-y-0 left-0 rounded-full transition-[width] duration-[50ms] {isPreviewActive
-            ? 'meter-fill-active'
-            : 'bg-muted-foreground/20'}"
-          style:width="{meterLevel * 100}%"
-        ></div>
-        <div
-          class="absolute top-0 w-0.5 h-full bg-foreground transition-[left,opacity] duration-[50ms] {isPreviewActive &&
-          meterPeak > 0.01
-            ? 'opacity-80'
-            : 'opacity-0'}"
-          style:left="{meterPeak * 100}%"
-        ></div>
-      </div>
-      <div class="flex justify-between text-xs text-muted-foreground px-0.5">
-        <span>-60 dB</span>
-        <span>-30 dB</span>
-        <span>0 dB</span>
-      </div>
-    </div>
-
-    {#if isPreviewActive}
-      <p class="text-xs text-muted-foreground italic text-center">
-        Speak into your microphone to see audio levels
-      </p>
-    {/if}
-  </div>
-
-  {#if settingsStore.error}
-    <Alert variant="destructive">
-      <AlertCircle class="size-4" />
-      <AlertDescription>{settingsStore.error}</AlertDescription>
-    </Alert>
-  {/if}
-</div>
+    <span class="text-muted-foreground text-xs">0 dB</span>
+    <Button
+      variant={previewing ? 'default' : 'outline'}
+      size="sm"
+      onclick={() => (previewing ? stopPreview() : startPreview())}
+    >
+      {previewing ? 'Stop' : 'Test'}
+    </Button>
+  </SettingsRow>
+</SettingsGroup>
 
 <style>
-  /* Gradient fill for active meter — cannot express multi-stop gradient via Tailwind utilities */
-  .meter-fill-active {
+  .meter-fill {
     background: linear-gradient(
       90deg,
       var(--chart-2) 0%,
       var(--chart-2) 70%,
-      var(--chart-4) 85%,
+      var(--chart-3) 85%,
       var(--destructive) 100%
     );
   }

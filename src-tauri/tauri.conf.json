@@ -15,12 +15,12 @@
 		"macOSPrivateApi": true,
 		"windows": [
 			{
-				"label": "main",
-				"title": "Thoth",
-				"width": 1100,
-				"height": 1200,
-				"minWidth": 980,
-				"minHeight": 700,
+				"label": "history",
+				"title": "History",
+				"width": 860,
+				"height": 580,
+				"minWidth": 760,
+				"minHeight": 480,
 				"visible": true,
 				"titleBarStyle": "Overlay",
 				"hiddenTitle": true
@@ -38,26 +38,6 @@
 				"alwaysOnTop": true,
 				"skipTaskbar": true,
 				"focus": false
-			},
-			{
-				"label": "history",
-				"title": "Thoth - History",
-				"url": "/history",
-				"width": 800,
-				"height": 600,
-				"visible": false,
-				"titleBarStyle": "Overlay",
-				"hiddenTitle": true
-			},
-			{
-				"label": "prompt-guide",
-				"title": "Thoth - Prompt Writing Guide",
-				"url": "/prompt-guide",
-				"width": 900,
-				"height": 700,
-				"visible": false,
-				"titleBarStyle": "Overlay",
-				"hiddenTitle": true
 			}
 		],
 		"security": {

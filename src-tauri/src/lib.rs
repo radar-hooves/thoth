@@ -23,6 +23,7 @@ pub mod export;
 pub mod external_dictionary;
 pub mod keyboard_service;
 pub mod mcp_server;
+pub mod menus;
 pub mod mouse_tracker;
 pub mod pipeline;
 pub mod platform;
@@ -48,11 +49,7 @@ fn register_single_shortcut(
     // Check if this is a standalone modifier shortcut (e.g., ShiftRight)
     if keyboard_service::is_modifier_shortcut(accelerator) {
         // Register with keyboard service
-        if keyboard_service::register_modifier_shortcut(
-            id.to_string(),
-            accelerator.to_string(),
-            description.to_string(),
-        ) {
+        if keyboard_service::register_modifier_shortcut(id.to_string(), accelerator.to_string()) {
             Ok(())
         } else {
             Err(format!("Failed to register modifier shortcut: {}", accelerator).into())
@@ -129,6 +126,10 @@ fn register_shortcuts_from_config(
                 "Toggle AI enhancement",
             )
         }),
+        cfg.shortcuts
+            .open_history
+            .as_deref()
+            .map(|accel| (shortcut_ids::OPEN_HISTORY, accel, "Open History")),
     ]
     .into_iter()
     .flatten()
@@ -233,10 +234,10 @@ pub(crate) fn http_client() -> reqwest_middleware::ClientWithMiddleware {
     CLIENT.get_or_init(telemetry::http_client).clone()
 }
 
-/// The one window the kit saves and restores; the indicator, History and the
-/// prompt guide manage their own.
+/// The one window of Thoth's own the kit saves and restores; it tracks its
+/// settings window itself, and the indicator is placed by Thoth.
 fn is_managed_window(label: &str) -> bool {
-    label == "main"
+    label == "history"
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -245,7 +246,7 @@ pub fn run() {
 
     let mut builder = desktop_shell::window::plugins_with(
         tauri::Builder::default(),
-        |app| desktop_shell::window::show(app, "main"),
+        |app| desktop_shell::window::show(app, "history"),
         is_managed_window,
     )
     .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -271,6 +272,7 @@ pub fn run() {
     }
 
     builder
+        .on_menu_event(|app, event| tray::handle_menu_event(app, &event.id().0))
         .setup(|app| {
             // `tauri_plugin_telemetry::init` above already ran `telemetry::init`
             // in its own setup hook, managed the `Guard`, and spawned the process
@@ -366,7 +368,7 @@ pub fn run() {
                 // WindowControls component) takes over.
                 #[cfg(target_os = "linux")]
                 if !cfg.general.window_decorations
-                    && let Some(window) = app.get_webview_window("main")
+                    && let Some(window) = app.get_webview_window("history")
                 {
                     let _ = window.set_decorations(false);
                     tracing::info!("Window decorations disabled per config");
@@ -414,28 +416,40 @@ pub fn run() {
                 }
             }
 
-            // macOS-specific setup
+            if let Ok(cfg) = config::get_config() {
+                app.handle().set_theme(cfg.general.appearance.theme());
+            }
+
             #[cfg(target_os = "macos")]
             {
-                // Set dock visibility based on user config
-                let show_dock = config::get_config()
-                    .map(|c| c.general.show_in_dock)
-                    .unwrap_or(false);
-                if show_dock {
-                    app.set_activation_policy(tauri::ActivationPolicy::Regular);
-                } else {
-                    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-                }
-
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = app.get_webview_window("history") {
                     desktop_shell::traffic_lights::setup(&window);
                 }
 
                 platform::macos::watch_permissions(app.handle().clone());
+                platform::macos::track_previous_app();
             }
 
-            // Hide on close, a gone display fitted back: the kit's, for `main` alone.
-            desktop_shell::window::setup(app.handle(), "main", false, (980, 700));
+            // Hide on close, a gone display fitted back: the kit's, for History
+            // (it does the same for its settings window).
+            desktop_shell::window::setup(app.handle(), "history", false, (760, 480));
+
+            if let Err(e) = menus::bar(app.handle()) {
+                tracing::error!("Failed to set the menu bar: {}", e);
+            }
+
+            desktop_shell::dock::show(
+                app.handle(),
+                config::get_config().is_ok_and(|c| c.general.show_in_dock),
+            );
+
+            // A first launch has nothing to show in History, so it opens where
+            // setup is finished.
+            if matches!(database::transcription::count_transcriptions(None), Ok(0))
+                && tray::setup_gap().is_some()
+            {
+                desktop_shell::settings::open(app.handle(), Some("recording"));
+            }
 
             platform::log_permissions();
 
@@ -458,9 +472,9 @@ pub fn run() {
             transcription::spawn_idle_unload_watcher();
 
             // Write the dictionary and canonical terms to the shared WebDAV
-            // file when the user turns publishing on in the Integrations
-            // pane. The loop wakes only on a save; a wake with publishing
-            // disabled costs one config read and no network.
+            // file when the user turns publishing on. The loop wakes only on a
+            // save; a wake with publishing disabled costs one config read and
+            // no network.
             publish::spawn_publish_loop();
 
             // With the external dictionary on, wordhoard is the source of truth
@@ -480,15 +494,16 @@ pub fn run() {
         .invoke_handler(tauri_plugin_telemetry::invoke_handler(
             tauri::generate_handler![
                 // Commands
-                commands::show_window,
                 commands::open_url,
                 commands::set_show_in_dock,
                 commands::get_show_in_dock,
                 commands::set_audio_device,
+                commands::open_settings,
+                commands::paste_target,
+                commands::paste_to_previous_app,
                 // Platform
                 platform::get_permissions,
                 platform::request_permissions,
-                platform::get_gpu_info,
                 // Audio
                 audio::device::list_audio_devices,
                 audio::device::resolve_input_device,
@@ -500,12 +515,10 @@ pub fn run() {
                 // Transcription
                 transcription::init_transcription,
                 transcription::transcribe_file,
-                transcription::is_transcription_ready,
                 transcription::get_transcription_backend,
                 transcription::get_model_directory,
                 transcription::get_whisper_model_directory,
                 transcription::is_whisper_model_downloaded,
-                transcription::filter_transcription,
                 transcription::set_selected_model_id,
                 transcription::init_fluidaudio_transcription,
                 transcription::apply_live_words,
@@ -527,7 +540,6 @@ pub fn run() {
                 enhancement::prompts::save_custom_prompt_cmd,
                 enhancement::prompts::delete_custom_prompt_cmd,
                 // Database
-                database::init_database,
                 database::transcription::get_transcription_by_id,
                 database::transcription::list_all_transcriptions,
                 database::transcription::delete_transcription_by_id,
@@ -551,11 +563,7 @@ pub fn run() {
                 config::ipc::get_default_config,
                 config::ipc::patch_config,
                 config::set_enhancement_api_key,
-                config::ipc::reset_config,
-                config::get_config_path_cmd,
                 // Shortcuts
-                shortcuts::list_registered_shortcuts,
-                shortcuts::get_default_shortcuts,
                 reregister_shortcuts,
                 // Dictionary
                 dictionary::get_dictionary_entries,
@@ -576,9 +584,6 @@ pub fn run() {
                 text_insert::insert_text_by_paste,
                 // Clipboard
                 // Sound feedback
-                sound::play_recording_start_sound,
-                sound::play_recording_stop_sound,
-                sound::play_transcription_complete_sound,
                 sound::play_error_sound,
                 sound::are_sounds_enabled,
                 sound::set_sounds_enabled,
@@ -587,7 +592,6 @@ pub fn run() {
                 // Pipeline (full recording -> transcription -> output flow)
                 pipeline::pipeline_start_recording,
                 pipeline::pipeline_stop_and_process,
-                pipeline::pipeline_toggle_recording,
                 pipeline::pipeline_transcribe_file,
                 pipeline::pipeline_retranscribe,
                 pipeline::pipeline_cancel,
@@ -623,7 +627,7 @@ pub fn run() {
         ))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| desktop_shell::window::on_run_event(app, "main", &event));
+        .run(|app, event| desktop_shell::window::on_run_event(app, "history", &event));
 }
 
 /// Say once, at startup, that a word-list file is damaged.
@@ -650,9 +654,9 @@ mod tests {
     use super::is_managed_window;
 
     #[test]
-    fn window_state_tracks_main_alone() {
-        assert!(is_managed_window("main"));
-        for label in ["recording-indicator", "history", "prompt-guide"] {
+    fn window_state_tracks_history_alone() {
+        assert!(is_managed_window("history"));
+        for label in ["recording-indicator", "settings"] {
             assert!(!is_managed_window(label));
         }
     }

@@ -83,6 +83,9 @@ fn bind_shortcuts() {
     if let Some(copy) = cfg.shortcuts.copy_last.clone() {
         binds.push((shortcut_ids::COPY_LAST_TRANSCRIPTION, copy));
     }
+    if let Some(history) = cfg.shortcuts.open_history.clone() {
+        binds.push((shortcut_ids::OPEN_HISTORY, history));
+    }
 
     for (id, accel) in binds {
         if accel.is_empty() {

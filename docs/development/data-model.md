@@ -278,7 +278,6 @@ Example: `thoth_recording_20250214_143022.wav`
 
 | Command                         | Description                               |
 | ------------------------------- | ----------------------------------------- |
-| `init_database`                 | Initialise database and run migrations    |
 | `save_transcription`            | Save a new transcription                  |
 | `get_transcription_by_id`       | Get a transcription by ID                 |
 | `list_all_transcriptions`       | List transcriptions with pagination       |
@@ -292,10 +291,8 @@ Example: `thoth_recording_20250214_143022.wav`
 | --------------------- | ------------------------------ |
 | `get_config`          | Get current configuration      |
 | `patch_config`        | Apply a partial update         |
-| `reset_config`        | Reset to default configuration |
-| `get_config_path_cmd` | Get config file path           |
 
-The tables above name the fields as `config.json` stores them (snake_case). `get_config`, `get_default_config`, `patch_config` and `reset_config` return the same document with camelCase keys (`device_id` is `deviceId`); `patch_config` accepts either spelling. MCP `setting` and HTTP `/settings` stay snake_case.
+The tables above name the fields as `config.json` stores them (snake_case). `get_config`, `get_default_config` and `patch_config` return the same document with camelCase keys (`device_id` is `deviceId`); `patch_config` accepts either spelling. MCP `setting` and HTTP `/settings` stay snake_case.
 
 ### Dictionary Commands
 

@@ -2,16 +2,12 @@
  * Thoth-specific Tauri command mock map for browser-only dev mode.
  *
  * Casing notes (verified against store source files):
- * - get_config, get_default_config, patch_config and reset_config return camelCase (Config in config.svelte.ts)
+ * - get_config, get_default_config and patch_config return camelCase (Config in config.svelte.ts)
  * - list_all_transcriptions returns camelCase (TranscriptionRecordRaw in history.svelte.ts)
  * - list_audio_devices returns snake_case id/name/is_default (AudioDevice in settings.svelte.ts)
  * - get_dictionary_entries returns DictionaryEntry with camelCase caseSensitive
- * - list_registered_shortcuts / get_default_shortcuts return ShortcutInfo with
- *   is_enabled (snake_case from Rust); shortcuts.svelte.ts remaps it to isEnabled
  * - fetch_model_manifest returns ModelInfo with all snake_case fields (ModelManager.svelte)
  * - get_all_prompts returns PromptTemplate with isBuiltin camelCase (AIEnhancementSettings.svelte)
- * - get_transcription_stats_cmd returns camelCase (OverviewPane.svelte)
- * - get_gpu_info returns mixed snake/camel (OverviewPane.svelte)
  * - get_storage_usage returns camelCase (StoragePane.svelte)
  */
 
@@ -46,6 +42,7 @@ const MOCK_CONFIG = {
     toggleRecordingAlt: 'CommandOrControl+Shift+Space',
     copyLast: 'F14',
     toggleEnhancement: null,
+    openHistory: 'CommandOrControl+Shift+H',
     recordingMode: 'toggle' as const,
     handsFreeSilenceSecs: 2.0,
   },
@@ -66,6 +63,7 @@ const MOCK_CONFIG = {
     showRecordingIndicator: true,
     indicatorStyle: 'cursor-dot' as const,
     windowDecorations: true,
+    appearance: 'dark' as const,
     lastRunVersion: null,
     whatsNewSeenVersion: null,
   },
@@ -117,67 +115,121 @@ const MOCK_MODELS = [
   },
 ];
 
-const MOCK_TRANSCRIPTIONS = [
-  {
-    id: '1',
-    text: "Can you push the latest changes to the staging branch before standup? I'll review the pull request straight after.",
-    createdAt: new Date(Date.now() - 1800 * 1000).toISOString(),
-    durationSeconds: 6.2,
-    audioPath: null,
-    isEnhanced: false,
-    rawText:
-      "Can you push the latest changes to the staging branch before standup? I'll review the pull request straight after.",
-    enhancementPrompt: null,
-    transcriptionModelName: 'Parakeet TDT v3',
-    transcriptionDurationSeconds: 0.4,
-    enhancementModelName: null,
-    enhancementDurationSeconds: null,
-  },
-  {
-    id: '2',
-    text: "Let's grab coffee at 3 and go over the Q3 numbers.",
-    createdAt: new Date(Date.now() - 3600 * 1000).toISOString(),
-    durationSeconds: 3.4,
-    audioPath: null,
-    isEnhanced: true,
-    rawText: 'lets grab coffee at 3 and go over the q3 numbers',
-    enhancementPrompt: 'Fix grammar and punctuation.',
-    transcriptionModelName: 'Parakeet TDT v3',
-    transcriptionDurationSeconds: 0.3,
-    enhancementModelName: 'llama3.2',
-    enhancementDurationSeconds: 0.7,
-  },
-  {
-    id: '3',
-    text: 'Thanks for the quick turnaround on the design mockups. Let us lock in the colour palette on Thursday and ship the landing page by Friday.',
-    createdAt: new Date(Date.now() - 7200 * 1000).toISOString(),
-    durationSeconds: 7.8,
-    audioPath: null,
-    isEnhanced: false,
-    rawText:
-      'Thanks for the quick turnaround on the design mockups. Let us lock in the colour palette on Thursday and ship the landing page by Friday.',
-    enhancementPrompt: null,
-    transcriptionModelName: 'Parakeet TDT v3',
-    transcriptionDurationSeconds: 0.5,
-    enhancementModelName: null,
-    enhancementDurationSeconds: null,
-  },
-  {
-    id: '4',
-    text: 'Note to self: cache the model manifest so the settings window opens instantly next time.',
-    createdAt: new Date(Date.now() - 10800 * 1000).toISOString(),
-    durationSeconds: 4.6,
-    audioPath: null,
-    isEnhanced: false,
-    rawText:
-      'Note to self: cache the model manifest so the settings window opens instantly next time.',
-    enhancementPrompt: null,
-    transcriptionModelName: 'Parakeet TDT v3',
-    transcriptionDurationSeconds: 0.3,
-    enhancementModelName: null,
-    enhancementDurationSeconds: null,
-  },
+const HOUR = 3600 * 1000;
+
+interface MockRecord {
+  id: string;
+  text: string;
+  createdAt: string;
+  durationSeconds: number | null;
+  audioPath: string | null;
+  isEnhanced: boolean;
+  rawText: string | null;
+  enhancementPrompt: string | null;
+  transcriptionModelName: string | null;
+  transcriptionDurationSeconds: number | null;
+  enhancementModelName: string | null;
+  enhancementDurationSeconds: number | null;
+}
+
+function mockRecord(
+  id: string,
+  hoursAgo: number,
+  seconds: number,
+  text: string,
+  { enhanced = false, imported = false } = {}
+): MockRecord {
+  const stem = imported ? 'thoth_import' : 'thoth_recording';
+  return {
+    id,
+    text,
+    createdAt: new Date(Date.now() - hoursAgo * HOUR).toISOString(),
+    durationSeconds: seconds,
+    audioPath: `/Users/dev/.thoth/Recordings/${stem}_${id}.wav`,
+    isEnhanced: enhanced,
+    rawText: enhanced ? text.toLowerCase().replace(/[.,?!]/g, '') : text,
+    enhancementPrompt: enhanced ? 'Fix grammar and punctuation.' : null,
+    transcriptionModelName: 'fluidaudio-parakeet-tdt-coreml',
+    transcriptionDurationSeconds: Math.max(0.1, seconds / 200),
+    enhancementModelName: enhanced ? 'llama3.2' : null,
+    enhancementDurationSeconds: enhanced ? 0.7 : null,
+  };
+}
+
+const FILLER = [
+  'Move the planning session to the afternoon and book the small meeting room.',
+  'The invoice total looks right, so send it through to accounts today.',
+  'Add a retry with a short delay before the upload reports a failure.',
+  'Pick up the parcel on the way home and water the herbs tonight.',
+  'Draft a reply thanking them for the report and ask for the raw figures.',
+  'The second prototype runs cooler once the vent is widened.',
 ];
+
+const mockRecords: MockRecord[] = [
+  mockRecord(
+    'r1',
+    0.4,
+    24,
+    'Can we push the schema cutover to Thursday morning after the staging backup finishes? I want a clean rollback script verified before anyone touches the production tables.\n\nIf the dry run passes by midday, send the sign-off note to the platform team and lock the release branch.',
+    { enhanced: true }
+  ),
+  mockRecord('r2', 1.8, 9, 'Remind me to order two bags of espresso beans and check whether the veranda light needs a new globe.'),
+  mockRecord('r3', 26, 16, 'The structural footing on the northern boundary needs another twenty millimetres of packing before the slab goes down.'),
+  mockRecord('r4', 28, 862, 'Workshop notes from the kickoff: three priorities agreed for January, offline sync, the audit trail and installer size.', { imported: true }),
+  mockRecord('r5', 75, 11, 'Looks good to merge once the flaky timeout test in the audio ring buffer is fixed.'),
+  mockRecord('r6', 140, 13, "Double-check the migration rollback steps for the billing ledger before Monday's release."),
+  mockRecord('r7', 340, 18, 'Confirmed the feature flag rollback works cleanly without restarting the worker pool.', { enhanced: true }),
+  mockRecord('s1', 400, 47, 'Thank you.'),
+  mockRecord('s2', 450, 23, 'Okay.'),
+  ...Array.from({ length: 605 }, (_, i) =>
+    mockRecord(`f${i}`, 480 + i * 13, 8 + (i % 23), FILLER[i % FILLER.length]!, {
+      enhanced: i % 4 === 0,
+    })
+  ),
+];
+
+const trashed = new Map<string, { record: MockRecord; deletedAt: string }>(
+  [
+    mockRecord('t1', 90, 31, 'Um.'),
+    mockRecord('t2', 260, 19, 'Yeah, right.'),
+  ].map((record) => [record.id, { record, deletedAt: new Date().toISOString() }])
+);
+
+const ids = (args: unknown) => (args as { ids?: string[] } | undefined)?.ids ?? [];
+
+function takeRecord(id: string): MockRecord | undefined {
+  const at = mockRecords.findIndex((r) => r.id === id);
+  return at < 0 ? undefined : mockRecords.splice(at, 1)[0];
+}
+
+const newestFirst = () =>
+  mockRecords.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+/** A quiet synthetic WAV, so the player has a waveform to draw. */
+function mockWav(): ArrayBuffer {
+  const rate = 8000;
+  const samples = rate * 24;
+  const view = new DataView(new ArrayBuffer(44 + samples * 2));
+  const tag = (at: number, text: string) =>
+    [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  tag(0, 'RIFF');
+  view.setUint32(4, 36 + samples * 2, true);
+  tag(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  tag(36, 'data');
+  view.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; i++) {
+    const swell = 0.3 + 0.7 * Math.abs(Math.sin(i / 2900) * Math.sin(i / 7300));
+    view.setInt16(44 + i * 2, Math.sin(i / 3) * swell * 3000, true);
+  }
+  return view.buffer;
+}
 
 const MOCK_AUDIO_DEVICES = [
   { id: 'default', name: 'MacBook Pro Microphone', is_default: true },
@@ -189,16 +241,6 @@ const MOCK_DICTIONARY_ENTRIES = [
   { from: 'postgres', to: 'PostgreSQL', caseSensitive: false },
   { from: 'kubernetes', to: 'Kubernetes', caseSensitive: false },
   { from: 'im', to: "I'm", caseSensitive: false },
-];
-
-const MOCK_SHORTCUTS = [
-  { id: 'toggle_recording', accelerator: 'F13', description: 'Toggle recording', is_enabled: true },
-  {
-    id: 'copy_last',
-    accelerator: 'F14',
-    description: 'Copy last transcription',
-    is_enabled: true,
-  },
 ];
 
 const MOCK_PROMPTS = [
@@ -216,14 +258,6 @@ const MOCK_PROMPTS = [
   },
 ];
 
-const MOCK_GPU_INFO = {
-  compiled_backend: 'metal',
-  gpu_available: true,
-  gpu_name: 'Apple M-series',
-  vram_mb: null,
-  detected_gpus: [{ backend: 'metal', name: 'Apple M-series', vram_mb: null }],
-};
-
 const MOCK_STORAGE_USAGE = {
   modelsBytes: 155000000,
   recordingsBytes: 0,
@@ -232,15 +266,6 @@ const MOCK_STORAGE_USAGE = {
   fluidaudioBytes: 0,
   totalBytes: 155033792,
   recordingCount: 0,
-};
-
-const MOCK_TRANSCRIPTION_STATS = {
-  totalCount: 4,
-  analysableCount: 4,
-  enhancedCount: 1,
-  totalAudioDuration: 22.0,
-  transcriptionModels: [{ name: 'Parakeet TDT v3', count: 4 }],
-  enhancementModels: [{ name: 'llama3.2', count: 1 }],
 };
 
 // ---------------------------------------------------------------------------
@@ -331,12 +356,13 @@ const MOCK_INSIGHTS_DATA = {
     enhancedPct: 17,
   },
   lengthHistogram: [
-    { bucketLabel: '0–5s', count: 412 },
-    { bucketLabel: '5–15s', count: 680 },
-    { bucketLabel: '15–30s', count: 420 },
-    { bucketLabel: '30–60s', count: 210 },
-    { bucketLabel: '1–2m', count: 88 },
-    { bucketLabel: '2m+', count: 32 },
+    { bucketLabel: '0-5s', count: 412 },
+    { bucketLabel: '5-10s', count: 690 },
+    { bucketLabel: '10-20s', count: 420 },
+    { bucketLabel: '20-40s', count: 196 },
+    { bucketLabel: '40-60s', count: 74 },
+    { bucketLabel: '60-120s', count: 36 },
+    { bucketLabel: '120s+', count: 14 },
   ],
   timeOfDay: [
     2, 0, 0, 0, 0, 1, 4, 18, 72, 95, 112, 98, 85, 76, 88, 102, 94, 68, 42, 28, 14, 8, 4, 2,
@@ -350,51 +376,6 @@ const MOCK_INSIGHTS_DATA = {
   },
 };
 
-// Realistic cruft: low-density recordings (chars/sec well below the ~1.0
-// threshold) — a silent forgotten-toggle and two silence-hallucinations.
-const MOCK_CRUFT_CANDIDATES = [
-  {
-    id: 'cruft-1',
-    createdAt: new Date(Date.now() - 5 * 24 * 3600 * 1000).toISOString(),
-    textPreview: '',
-    durationSeconds: 47.2,
-    density: 0.0,
-    audioPath: '/Users/dev/.thoth/Recordings/thoth_recording_20240617_050312.wav',
-    fileBytes: 1510400,
-    rms: 0.015,
-  },
-  {
-    id: 'cruft-2',
-    createdAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
-    textPreview: 'Thank you.',
-    durationSeconds: 16.4,
-    density: 0.6,
-    audioPath: '/Users/dev/.thoth/Recordings/thoth_recording_20240619_091033.wav',
-    fileBytes: 524800,
-    rms: 0.041,
-  },
-  {
-    id: 'cruft-3',
-    createdAt: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString(),
-    textPreview: 'Okay.',
-    durationSeconds: 23.1,
-    density: 0.2,
-    audioPath: '/Users/dev/.thoth/Recordings/thoth_recording_20240621_152244.wav',
-    fileBytes: 739200,
-    rms: null,
-  },
-];
-
-const MOCK_TRASH_ENTRIES: Array<{
-  id: string;
-  textPreview: string;
-  createdAt: string;
-  deletedAt: string;
-  durationSeconds: number | null;
-  fileBytes: number;
-  audioMoved: boolean;
-}> = [];
-
 // ---------------------------------------------------------------------------
 // Command map
 // ---------------------------------------------------------------------------
@@ -405,8 +386,6 @@ export const thothMockCommands: CommandMap = {
   // The frontend's only source of defaults (#127). Mocked with the same shape as
   // get_config so the dev harness exercises the real code path.
   get_default_config: () => MOCK_CONFIG,
-  init_database: () => undefined,
-  is_transcription_ready: () => true,
   get_model_directory: () => '/Users/dev/.thoth/models',
   check_model_downloaded: () => true,
   init_transcription: () => undefined,
@@ -422,10 +401,6 @@ export const thothMockCommands: CommandMap = {
   get_sound_volume: () => 1,
   set_sound_volume: () => undefined,
 
-  // -- Shortcuts store initialise() --
-  get_default_shortcuts: () => MOCK_SHORTCUTS,
-  list_registered_shortcuts: () => MOCK_SHORTCUTS,
-
   // -- Settings store initialise() (loads audio devices) --
   list_audio_devices: () => MOCK_AUDIO_DEVICES,
 
@@ -434,76 +409,89 @@ export const thothMockCommands: CommandMap = {
   get_download_progress: () => 'Idle',
   get_manifest_update_time: () => new Date(Date.now() - 3600 * 1000).toISOString(),
 
-  // -- History pane --
-  list_all_transcriptions: () => MOCK_TRANSCRIPTIONS,
+  // -- History --
+  list_all_transcriptions: (args) => {
+    const { offset = 0, limit = 100 } = (args ?? {}) as { offset?: number; limit?: number };
+    return newestFirst().slice(offset, offset + limit);
+  },
+  paste_target: () => 'Notes',
+  paste_to_previous_app: () => undefined,
+  open_settings: () => undefined,
+  'plugin:fs|read_file': () => mockWav(),
 
-  // -- Dictionary pane --
+  // -- Dictionary --
   get_dictionary_entries: () => MOCK_DICTIONARY_ENTRIES,
 
-  // -- AI enhancement pane --
+  // -- AI rewrite --
   get_all_prompts: () => MOCK_PROMPTS,
-  check_ollama_available: () => false,
-  list_ollama_models: () => [],
 
-  // -- Overview / performance panes --
-  get_transcription_stats_cmd: () => MOCK_TRANSCRIPTION_STATS,
-  get_gpu_info: () => MOCK_GPU_INFO,
+  // -- Counts --
+  get_transcription_stats_cmd: () => ({ totalCount: mockRecords.length }),
 
   // -- Storage pane --
   get_storage_usage: () => MOCK_STORAGE_USAGE,
 
-  // -- Insights pane --
+  // -- Settings window --
+  resolve_input_device: () => ({
+    saved_missing: false,
+    active: MOCK_AUDIO_DEVICES[0],
+    system_default: MOCK_AUDIO_DEVICES[0],
+    reason: 'system_default',
+  }),
+  'plugin:app|version': () => '2026.1.0',
+  'plugin:telemetry|telemetry_get': () => ({
+    endpoint: '',
+    headersHelper: '',
+    started: false,
+    fromEnv: false,
+    savedEndpoint: '',
+    savedHeadersHelper: '',
+  }),
+  get_publish_status: () => ({ hasPassword: false, lastPublishAt: null, lastError: null }),
+  get_external_dictionary_status: () => ({ hasPassword: false, lastSyncAt: null, lastError: null }),
+
+  // -- Statistics, Short and Trash --
   get_insights: () => MOCK_INSIGHTS_DATA,
-  get_cruft_candidates: () => MOCK_CRUFT_CANDIDATES,
+  get_cruft_candidates: () =>
+    mockRecords
+      .filter((r) => r.text.length / (r.durationSeconds || 1) < 1)
+      .map(({ id }) => ({ id })),
   quarantine_recordings: (args) => {
-    const ids = (args as { ids?: string[] } | undefined)?.ids ?? [];
-    // Move matched candidates into the mock trash
-    const moved = MOCK_CRUFT_CANDIDATES.filter((c) => ids.includes(c.id));
-    for (const m of moved) {
-      MOCK_TRASH_ENTRIES.push({
-        id: m.id,
-        textPreview: m.textPreview,
-        createdAt: m.createdAt,
-        deletedAt: new Date().toISOString(),
-        durationSeconds: m.durationSeconds,
-        fileBytes: m.fileBytes,
-        audioMoved: true,
-      });
-      const idx = MOCK_CRUFT_CANDIDATES.findIndex((c) => c.id === m.id);
-      if (idx !== -1) MOCK_CRUFT_CANDIDATES.splice(idx, 1);
+    for (const id of ids(args)) {
+      const record = takeRecord(id);
+      if (record) trashed.set(id, { record, deletedAt: new Date().toISOString() });
     }
-    return moved.length;
+    return ids(args).length;
   },
   restore_recordings: (args) => {
-    const ids = (args as { ids?: string[] } | undefined)?.ids ?? [];
-    ids.forEach((id) => {
-      const idx = MOCK_TRASH_ENTRIES.findIndex((e) => e.id === id);
-      if (idx !== -1) MOCK_TRASH_ENTRIES.splice(idx, 1);
-    });
-    return ids.length;
+    for (const id of ids(args)) {
+      const entry = trashed.get(id);
+      if (entry) mockRecords.push(entry.record);
+      trashed.delete(id);
+    }
+    return ids(args).length;
   },
   purge_trash: (args) => {
-    const ids = (args as { ids?: string[] } | undefined)?.ids;
-    if (!ids || ids.length === 0) {
-      MOCK_TRASH_ENTRIES.splice(0, MOCK_TRASH_ENTRIES.length);
-    } else {
-      ids.forEach((id) => {
-        const idx = MOCK_TRASH_ENTRIES.findIndex((e) => e.id === id);
-        if (idx !== -1) MOCK_TRASH_ENTRIES.splice(idx, 1);
-      });
-    }
-    return undefined;
+    ids(args).forEach((id) => trashed.delete(id));
   },
-  list_trash: () => [...MOCK_TRASH_ENTRIES],
+  list_trash: () =>
+    [...trashed.values()].map(({ record, deletedAt }) => ({
+      id: record.id,
+      textPreview: record.text.slice(0, 80),
+      createdAt: record.createdAt,
+      deletedAt,
+      durationSeconds: record.durationSeconds,
+      fileBytes: 524800,
+      audioMoved: true,
+      audioPath: record.audioPath,
+    })),
 
   // -- Permissions pane --
   get_permissions: () => ({ microphone: true, accessibility: true }),
   request_permissions: () => undefined,
 
-  // -- Config path (settings pane) --
-  get_config_path_cmd: () => '/Users/dev/.thoth/config.json',
+  // -- Settings: Show in Dock --
   get_show_in_dock: () => false,
-  reset_config: () => MOCK_CONFIG,
 
   // -- No-ops: write commands (set_*, delete_*, play_*, etc.) --
   patch_config: () => MOCK_CONFIG,
@@ -525,30 +513,36 @@ export const thothMockCommands: CommandMap = {
   reset_download_state: () => undefined,
   delete_fluidaudio_cache: () => undefined,
   init_fluidaudio_transcription: () => undefined,
-  delete_transcription_by_id: () => undefined,
-  delete_all_transcriptions_cmd: () => undefined,
-  insert_text: () => undefined,
-  insert_text_by_paste: () => undefined,
-  insert_text_by_typing: () => undefined,
-  play_recording_start_sound: () => undefined,
-  play_recording_stop_sound: () => undefined,
-  play_transcription_complete_sound: () => undefined,
+  delete_transcription_by_id: (args) => {
+    takeRecord((args as { id: string }).id);
+  },
+  delete_all_transcriptions_cmd: () => {
+    mockRecords.length = 0;
+  },
+  pipeline_retranscribe: () => ({ success: false, error: 'No model in the browser' }),
   play_error_sound: () => undefined,
-  pipeline_toggle_recording: () => ({ action: 'started', path: '/tmp/mock.wav' }),
   pipeline_cancel: () => undefined,
-  pipeline_transcribe_file: () => ({
-    success: true,
-    text: 'Mock file transcription.',
-    rawText: 'Mock file transcription.',
-    isEnhanced: false,
-    durationSeconds: 2.0,
-    audioPath: null,
-    error: null,
-    transcriptionId: null,
-  }),
+  // Slow enough to see the working state.
+  pipeline_transcribe_file: async (args) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    const record = mockRecord(
+      `imported-${mockRecords.length}`,
+      0,
+      862,
+      'Workshop notes from the kickoff: three priorities agreed for January, offline sync, the audit trail and installer size. First, keep local recordings searchable without any network dependency.',
+      { imported: true }
+    );
+    mockRecords.unshift(record);
+    return {
+      success: true,
+      ...record,
+      transcriptionId: record.id,
+      error: null,
+      fileName: (args as { filePath: string }).filePath,
+    };
+  },
   show_recording_indicator: () => undefined,
   hide_recording_indicator: () => undefined,
-  show_window: () => undefined,
   refresh_tray_menu: () => undefined,
   open_url: () => undefined,
   delete_all_data: () => undefined,
@@ -556,7 +550,6 @@ export const thothMockCommands: CommandMap = {
   export_to_csv: () => 0,
   export_to_json: () => 0,
   export_to_txt: () => 0,
-  filter_transcription: (args) => (args as { text?: string } | undefined)?.text ?? '',
   enter_capture_mode: () => 'F13',
   exit_capture_mode: () => [],
   report_key_event: () => undefined,

@@ -215,7 +215,7 @@ fn open_privacy_pane(anchor: &str) {
 /// From macOS 27 the Accessibility switch ("Device Control and Data Access")
 /// carries keyboard listening too, so this is a no-op once Thoth is trusted.
 /// Earlier releases keep Input Monitoring separate: ask for it here, at the one
-/// moment it matters, rather than on the Overview page. Capture proceeds either
+/// moment it matters, rather than in Settings. Capture proceeds either
 /// way; bare modifiers such as right Shift never need it.
 pub fn ensure_listen_access() {
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -576,6 +576,88 @@ pub fn register_wake_observer() {
     }
 
     tracing::info!("Registered NSWorkspace wake observers (DidWake + ScreensDidWake)");
+}
+
+// ---------------------------------------------------------------------------
+// The app to paste back into
+// ---------------------------------------------------------------------------
+
+/// Process id of the last frontmost Dock app that was not Thoth; 0 before one is seen.
+static PREVIOUS_APP: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+fn note_frontmost() {
+    if let Some(app) = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication() {
+        let pid = app.processIdentifier();
+        // The lock screen and pop-up utilities are not places to paste into.
+        let regular =
+            app.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Regular;
+        if regular && pid > 0 && pid.unsigned_abs() != std::process::id() {
+            PREVIOUS_APP.store(pid, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Follow which app was last in front. The observer lasts the process, as the
+/// wake observers do.
+pub fn track_previous_app() {
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{NSWorkspace, NSWorkspaceDidActivateApplicationNotification};
+    use objc2_foundation::{NSNotification, NSOperationQueue};
+    use std::ptr::NonNull;
+
+    note_frontmost();
+    let activated: block2::RcBlock<dyn Fn(NonNull<NSNotification>)> =
+        block2::RcBlock::new(|_: NonNull<NSNotification>| note_frontmost());
+    unsafe {
+        let token = NSWorkspace::sharedWorkspace()
+            .notificationCenter()
+            .addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceDidActivateApplicationNotification),
+                None::<&AnyObject>,
+                Some(&*NSOperationQueue::mainQueue()),
+                &activated,
+            );
+        Box::leak(Box::new(token));
+    }
+}
+
+fn running_app(pid: i32) -> Option<objc2::rc::Retained<objc2_app_kit::NSRunningApplication>> {
+    objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .filter(|app| !app.isTerminated())
+}
+
+/// The previous app's process id and localised name, while it is still running.
+pub fn previous_app() -> Option<(i32, String)> {
+    objc2::rc::autoreleasepool(|_| {
+        let pid = PREVIOUS_APP.load(std::sync::atomic::Ordering::Relaxed);
+        let name = running_app(pid)?.localizedName()?.to_string();
+        Some((pid, name))
+    })
+}
+
+/// Hand activation to `pid`. Does nothing off the main thread.
+pub fn activate(pid: i32) {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication};
+
+    objc2::rc::autoreleasepool(|_| {
+        let (Some(main_thread), Some(target)) = (objc2::MainThreadMarker::new(), running_app(pid))
+        else {
+            return;
+        };
+        NSApplication::sharedApplication(main_thread).yieldActivationToApplication(&target);
+        target.activateFromApplication_options(
+            &NSRunningApplication::currentApplication(),
+            NSApplicationActivationOptions::empty(),
+        );
+    });
+}
+
+pub fn is_frontmost(pid: i32) -> bool {
+    objc2::rc::autoreleasepool(|_| {
+        objc2_app_kit::NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .is_some_and(|app| app.processIdentifier() == pid)
+    })
 }
 
 // ---------------------------------------------------------------------------

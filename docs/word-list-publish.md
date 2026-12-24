@@ -2,12 +2,12 @@
 
 Thoth's word list is one JSON document (the format below) carrying the dictionary and the canonical terms. It has two homes, both off by default, so a public build with neither set is purely local:
 
-- **External dictionary** (**Settings → Integrations → External dictionary**): the household's dictionary service, wordhoard, is the source of truth. This is the read contract.
-- **Word list publishing** (WebDAV file): Thoth writes its own file. It remains as the seed for a fresh service (`POST /api/dictionary/import` takes this file) and for setups with no service. It pauses while the external dictionary is on.
+- **External dictionary** (**Settings > App > Advanced > Word list sync > Shared service**): the household's dictionary service, wordhoard, is the source of truth. This is the read contract.
+- **Word list publishing** (WebDAV file, **Word list sync > Publish file**): Thoth writes its own file. It remains as the seed for a fresh service (`POST /api/dictionary/import` takes this file) and for setups with no service. It pauses while the external dictionary is on.
 
 ## External dictionary
 
-Set the service URL, the device's login and the device's own identity-provider app password. The password comes from a **credential helper** when one is set: a command whose output is the password, run the way `telemetry.headers_helper` is, held in memory only and never written (for a broker credential with `username` and `password` fields, `portcullis exec --identity <id> --broker <url> --vend P=<credential>.password -- sh -c 'printf %s "$P"'`, with the username typed in the pane). Set, the helper is the only source. With none (a build with no broker), the password typed in the pane is used, kept in `~/.thoth/wordhoard_password`, owner-only, never in `config.json`. The device name is sent with every write; empty uses the hostname. Turning it on **replaces the local lists** with the service's; the previous ones are saved to `~/.thoth/dictionary_before_external.json`. Edits made while it is off stay on this machine and are never sent.
+Set the service URL, the device's login and the device's own identity-provider app password. The password comes from a **credential helper** when one is set: a command whose output is the password, run the way `telemetry.headers_helper` is, held in memory only and never written (for a broker credential with `username` and `password` fields, `portcullis exec --identity <id> --broker <url> --vend P=<credential>.password -- sh -c 'printf %s "$P"'`, with the username typed in Settings). Set, the helper is the only source. With none (a build with no broker), the password typed in Settings is used, kept in `~/.thoth/wordhoard_password`, owner-only, never in `config.json`. The device name is sent with every write; empty uses the hostname. Turning it on **replaces the local lists** with the service's; the previous ones are saved to `~/.thoth/dictionary_before_external.json`. Edits made while it is off stay on this machine and are never sent.
 
 | Call | What |
 | --- | --- |
@@ -20,7 +20,7 @@ Auth is HTTP Basic.
 
 - **Read** on start, every 60 seconds, and after each local edit.
 - **Write through**: every edit, whatever made it (editor, import, MCP), is sent within about a second as the difference between the last good document and the local lists: removes first, then adds, so a changed row is remove-old, add-new. A failed write stops the sync before the read, so the edit is neither lost nor overwritten; it is retried on the next tick. The HTTP control API, like the MCP server, refuses dictionary writes while this is on (`409 Conflict`).
-- **Offline**: the last good document (`~/.thoth/external_dictionary_last_good.json`) and the local lists are the working copy. A failed request records the error in the settings pane and changes nothing. A `dictionary.json` or `canonical_terms.json` that cannot be read stops the sync and publishing, and is left as it is until repaired or deleted; deleted, the list comes back from the last good document.
+- **Offline**: the last good document (`~/.thoth/external_dictionary_last_good.json`) and the local lists are the working copy. A failed request records the error in Settings and changes nothing. A `dictionary.json` or `canonical_terms.json` that cannot be read stops the sync and publishing, and is left as it is until repaired or deleted; deleted, the list comes back from the last good document.
 
 The rest of this page is the document format, shared by both homes.
 
@@ -70,8 +70,8 @@ The file is plain HTTP with basic auth — no locking protocol, no WebDAV-specif
 
 | Setting | Where | Default |
 | --- | --- | --- |
-| Enable word list publishing | Settings → Integrations → Word list publishing | Off |
+| Enable word list publishing | Settings > App > Advanced > Word list sync > Publish file | Off |
 | File URL, username, password | Same section | empty |
 | `publish.enabled` (config key) | `~/.thoth/config.json` → `publish` | `false` |
 
-The MCP `setting` tool can change the `publish` section too (`{"publish":{"enabled":true,"url":"...","username":"..."}}`); the password has no read path, only the settings pane's write-only field.
+The MCP `setting` tool can change the `publish` section too (`{"publish":{"enabled":true,"url":"...","username":"..."}}`); the password has no read path, only the write-only field in Settings.

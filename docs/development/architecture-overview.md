@@ -129,7 +129,8 @@ The backend is organised into focused modules in `src-tauri/src/`:
 | ------------------------ | -------------------------------------------------------------------- |
 | `platform/`              | Platform-specific code (macOS accessibility, microphone permissions; `input_method.rs` installs and drives the live words input method bundled from `src-tauri/input-method/`) |
 | `recording_indicator.rs` | Recording indicator window management                                |
-| `tray.rs`                | System tray setup                                                    |
+| `tray.rs`                | System tray setup, and the events of the tray and menu bar           |
+| `menus.rs`               | macOS menu bar; showing the History window                           |
 | `sound.rs`               | Audio feedback (recording start/stop sounds)                         |
 | `commands/`              | Miscellaneous Tauri commands                                         |
 
@@ -141,9 +142,9 @@ The frontend is built with Svelte 5 and SvelteKit in `src/`:
 
 | Component         | Description                                         |
 | ----------------- | --------------------------------------------------- |
-| `Settings.svelte` | Main settings window with tabs for configuration    |
-| `History.svelte`  | Transcription history viewer with search and export |
-| `Recorder.svelte` | Recording interface with audio visualisation        |
+| `Settings.svelte` | Settings window: Recording, Speech, Words and App   |
+| `History.svelte`  | History window: the History and Statistics views    |
+| `settings/`       | The four Settings tabs                              |
 
 ### Components (`lib/components/`)
 
@@ -156,11 +157,9 @@ The frontend is built with Svelte 5 and SvelteKit in `src/`:
 | `DictionaryEditor.svelte`      | Custom vocabulary and replacement editor   |
 | `ExportDialog.svelte`          | Export format selection dialogue           |
 | `FilterSettings.svelte`        | Output filter configuration                |
-| `HistoryFilterPanel.svelte`    | History search and filter controls         |
 | `HistoryItem.svelte`           | Individual transcription display           |
 | `HistoryList.svelte`           | Transcription list with virtual scrolling  |
 | `ModelManager.svelte`          | Model download and selection               |
-| `PerformanceDialog.svelte`     | Transcription performance statistics       |
 | `ShortcutInput.svelte`         | Hotkey capture input                       |
 
 ### Stores (`lib/stores/`)
@@ -182,7 +181,8 @@ Svelte 5 runes-based state management:
 
 SvelteKit routing with special windows:
 
-- `/` - Main application entry
+- `/` - History window
+- `/settings` - Settings window
 - `/(indicator)/` - Recording indicator overlay window
 
 ## Communication

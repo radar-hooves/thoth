@@ -392,24 +392,6 @@ fn play_macos_sound(path: &'static str, volume: f32) {
     });
 }
 
-/// Play a sound for recording start
-#[tauri::command]
-pub fn play_recording_start_sound() {
-    play_sound(SoundEvent::RecordingStart);
-}
-
-/// Play a sound for recording stop
-#[tauri::command]
-pub fn play_recording_stop_sound() {
-    play_sound(SoundEvent::RecordingStop);
-}
-
-/// Play a sound for transcription complete
-#[tauri::command]
-pub fn play_transcription_complete_sound() {
-    play_sound(SoundEvent::TranscriptionComplete);
-}
-
 /// Play a sound for error
 #[tauri::command]
 pub fn play_error_sound() {

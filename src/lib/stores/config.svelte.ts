@@ -6,6 +6,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
 import { buildPatch } from './config-patch';
 
 /** Audio recording configuration */
@@ -21,7 +22,7 @@ export interface AudioConfig {
 }
 
 /** Transcription engine configuration */
-export interface TranscriptionConfig {
+interface TranscriptionConfig {
   /** Whether to automatically copy transcription to clipboard */
   autoCopy: boolean;
   /** Whether to automatically paste transcription at cursor */
@@ -82,6 +83,8 @@ export interface ShortcutConfig {
   copyLast: string | null;
   /** Toggle AI enhancement on/off shortcut (null = unbound) */
   toggleEnhancement: string | null;
+  /** Open the History window shortcut (null = unbound) */
+  openHistory: string | null;
   /** How a recording ends: on a second press, or by itself on silence */
   recordingMode: RecordingMode;
   /** Seconds of silence that end a hands-free recording */
@@ -201,7 +204,11 @@ export interface GeneralConfig {
   indicatorStyle: IndicatorStyle;
   /** Show native window decorations (Linux); custom close button when off */
   windowDecorations: boolean;
+  /** Light or dark windows, or whichever the system is using */
+  appearance: Appearance;
 }
+
+export type Appearance = 'system' | 'light' | 'dark';
 
 /** Recorder window position options */
 export type RecorderPosition = 'cursor' | 'tray-icon' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'centre';
@@ -289,6 +296,7 @@ function getDefaultConfig(): Config {
       toggleRecordingAlt: null,
       copyLast: null,
       toggleEnhancement: null,
+      openHistory: null,
       recordingMode: 'toggle',
       handsFreeSilenceSecs: 0,
     },
@@ -309,6 +317,7 @@ function getDefaultConfig(): Config {
       showRecordingIndicator: true,
       indicatorStyle: 'cursor-dot',
       windowDecorations: true,
+      appearance: 'dark',
     },
     recorder: {
       position: 'top-right',
@@ -347,8 +356,6 @@ function getDefaultConfig(): Config {
 /** Create the configuration store with reactive state */
 function createConfigStore() {
   let config = $state<Config>(getDefaultConfig());
-  let isLoading = $state<boolean>(false);
-  let isSaving = $state<boolean>(false);
   let error = $state<string | null>(null);
   let isInitialised = $state<boolean>(false);
   // A deep copy of what was last loaded or sent: save() sends only what differs
@@ -359,7 +366,6 @@ function createConfigStore() {
    * Load configuration from the backend
    */
   async function load(): Promise<void> {
-    isLoading = true;
     error = null;
     const hadLoadedConfig = isInitialised;
 
@@ -383,8 +389,6 @@ function createConfigStore() {
           console.error('Failed to load default config:', defaultsError);
         }
       }
-    } finally {
-      isLoading = false;
     }
   }
 
@@ -411,7 +415,6 @@ function createConfigStore() {
       return false;
     }
 
-    isSaving = true;
     error = null;
 
     try {
@@ -424,42 +427,14 @@ function createConfigStore() {
         await invoke('patch_config', { patch });
       }
       snapshot = next;
+      // The other window reloads its copy on this; a lost event is not a failed save.
+      if (patch) void emit('config-saved').catch((e) => console.warn('config-saved not sent:', e));
       return true;
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to save configuration';
       console.error('Failed to save config:', e);
       return false;
-    } finally {
-      isSaving = false;
     }
-  }
-
-  /**
-   * Reset configuration to defaults
-   */
-  async function reset(): Promise<boolean> {
-    isLoading = true;
-    error = null;
-
-    try {
-      const reset = await invoke<Config>('reset_config');
-      config = reset;
-      snapshot = structuredClone(reset);
-      return true;
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to reset configuration';
-      console.error('Failed to reset config:', e);
-      return false;
-    } finally {
-      isLoading = false;
-    }
-  }
-
-  /**
-   * Get the configuration file path
-   */
-  async function getConfigPath(): Promise<string> {
-    return invoke<string>('get_config_path_cmd');
   }
 
   /**
@@ -495,20 +470,6 @@ function createConfigStore() {
    */
   function updateGeneral<K extends keyof GeneralConfig>(key: K, value: GeneralConfig[K]): void {
     config.general[key] = value;
-  }
-
-  /**
-   * Update a specific recorder config field
-   */
-  function updateRecorder<K extends keyof RecorderConfig>(key: K, value: RecorderConfig[K]): void {
-    config.recorder[key] = value;
-  }
-
-  /**
-   * Update a specific integrations config field
-   */
-  function updateIntegrations<K extends keyof IntegrationsConfig>(key: K, value: IntegrationsConfig[K]): void {
-    config.integrations[key] = value;
   }
 
   function updateExternalDictionary<K extends keyof ExternalDictionaryConfig>(key: K, value: ExternalDictionaryConfig[K]): void {
@@ -570,23 +531,10 @@ function createConfigStore() {
     }
   }
 
-  /**
-   * Clear error state
-   */
-  function clearError(): void {
-    error = null;
-  }
-
   return {
     // State (getters for reactive access)
     get config() {
       return config;
-    },
-    get isLoading() {
-      return isLoading;
-    },
-    get isSaving() {
-      return isSaving;
     },
     get error() {
       return error;
@@ -611,12 +559,6 @@ function createConfigStore() {
     get general() {
       return config.general;
     },
-    get recorder() {
-      return config.recorder;
-    },
-    get integrations() {
-      return config.integrations;
-    },
     get publish() {
       return config.publish;
     },
@@ -628,20 +570,15 @@ function createConfigStore() {
     load,
     loadDefaults,
     save,
-    reset,
-    getConfigPath,
     updateAudio,
     updateTranscription,
     updateShortcuts,
     updateEnhancement,
     updateGeneral,
-    updateRecorder,
-    updateIntegrations,
     updatePublish,
     updateExternalDictionary,
     setEnhancementApiKey,
     setTelemetry,
-    clearError,
   };
 }
 

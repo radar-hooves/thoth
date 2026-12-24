@@ -66,11 +66,7 @@ pub fn register_shortcut(
 ) -> Result<(), Error> {
     // Route modifier-only shortcuts to the keyboard service
     if keyboard_service::is_modifier_shortcut(&accelerator) {
-        if keyboard_service::register_modifier_shortcut(
-            id.clone(),
-            accelerator.clone(),
-            description,
-        ) {
+        if keyboard_service::register_modifier_shortcut(id.clone(), accelerator.clone()) {
             keyboard_service::restart_monitoring(app);
             Ok(())
         } else {
@@ -87,50 +83,6 @@ pub fn register_shortcut(
             manager::register(&app, id, accelerator, description).map_err(Into::into)
         }
     }
-}
-
-/// List all currently registered shortcuts
-///
-/// # Returns
-/// A vector of `ShortcutInfo` for all registered shortcuts
-#[tauri::command]
-pub fn list_registered_shortcuts() -> Vec<ShortcutInfo> {
-    {
-        // Platform-specific listing
-        #[cfg(target_os = "linux")]
-        let mut shortcuts = linux::list_registered();
-        #[cfg(not(target_os = "linux"))]
-        let mut shortcuts = manager::list_registered();
-
-        // Add modifier shortcuts
-        for (id, accelerator, description) in keyboard_service::list_modifier_shortcuts() {
-            shortcuts.push(ShortcutInfo {
-                id,
-                accelerator,
-                description,
-                is_enabled: true,
-            });
-        }
-
-        shortcuts
-    }
-}
-
-/// Get the default shortcuts for Thoth
-///
-/// Returns the pre-configured shortcuts that Thoth uses by default.
-/// These are not automatically registered; use `register_shortcut` to enable them.
-///
-/// Default shortcuts:
-/// - F13: Toggle recording (push-to-talk)
-/// - F14: Copy last transcription to clipboard
-/// - Cmd+Shift+Space: Toggle recording (alternative)
-///
-/// # Returns
-/// A vector of `ShortcutInfo` describing the default shortcuts
-#[tauri::command]
-pub fn get_default_shortcuts() -> Vec<ShortcutInfo> {
-    manager::get_defaults()
 }
 
 /// Unregister all shortcuts

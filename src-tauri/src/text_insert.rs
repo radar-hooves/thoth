@@ -900,7 +900,7 @@ fn post_paste_cgevent() -> Result<(), String> {
     if !crate::platform::check_accessibility() {
         return Err(
             "Accessibility permission not granted — the paste keystroke would be silently \
-             discarded. Press Grant on Thoth's Overview page."
+             discarded. Press Grant in Thoth's Settings."
                 .to_string(),
         );
     }
@@ -1071,7 +1071,7 @@ fn post_submit_cgevent(combo: crate::config::AutoSubmit) -> Result<(), String> {
     if !crate::platform::check_accessibility() {
         return Err(
             "Accessibility permission not granted — the auto-submit keystroke would be \
-             silently discarded. Press Grant on Thoth's Overview page."
+             silently discarded. Press Grant in Thoth's Settings."
                 .to_string(),
         );
     }

@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
    * Custom window controls for when native decorations are disabled (Linux).
-   * Just a close button — it hides the window to tray, matching the native
-   * close behaviour (the main window is never destroyed, only hidden).
+   * Just a close button, doing what the native one does.
    */
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import X from '@lucide/svelte/icons/x';

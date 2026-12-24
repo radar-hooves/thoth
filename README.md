@@ -83,7 +83,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 
 **History and export**
 
-- Searchable history with waveform playback
+- A History window with search, waveform playback and statistics, opened with Command-Shift-H (Ctrl-Shift-H elsewhere); on macOS, Return pastes into the app you came from
 - Original and AI-enhanced versions side by side
 - Export to JSON, CSV, or TXT
 - Recordings and text are kept until you delete them, in SQLite
@@ -102,7 +102,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 </table>
 
 <div align="center">
-<img src="docs/branding/overview.png" width="720" alt="Thoth main window" />
+<img src="docs/branding/overview.png" width="720" alt="Thoth" />
 </div>
 
 ---

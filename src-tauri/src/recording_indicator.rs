@@ -2,7 +2,7 @@
 //!
 //! Handles showing/hiding the floating recording indicator pill near the text
 //! cursor (caret), similar to macOS dictation. Falls back to bottom-centre of
-//! the main window's monitor if caret position cannot be determined.
+//! the History window's monitor if caret position cannot be determined.
 //!
 //! The indicator window is pre-warmed at app startup to eliminate any delay
 //! when showing it for the first time.
@@ -62,7 +62,7 @@ static NOTICE_LIVE: AtomicBool = AtomicBool::new(false);
 pub(crate) struct Notice {
     pub(crate) title: String,
     pub(crate) detail: String,
-    /// The underlying error, for the main window's toast only.
+    /// The underlying error, for the History window's toast only.
     pub(crate) cause: Option<String>,
 }
 
@@ -103,12 +103,12 @@ impl MonitorRect {
 }
 
 /// The monitor the indicator is placed on when the cursor does not decide it:
-/// the main window's monitor, else the indicator's own, else the primary.
+/// the History window's monitor, else the indicator's own, else the primary.
 fn placement_monitor<R: Runtime>(
     app: &AppHandle<R>,
     indicator: &WebviewWindow<R>,
 ) -> Result<MonitorRect, String> {
-    app.get_webview_window("main")
+    app.get_webview_window("history")
         .and_then(|w| w.current_monitor().ok().flatten())
         .or_else(|| indicator.current_monitor().ok().flatten())
         .or_else(|| indicator.primary_monitor().ok().flatten())
@@ -125,7 +125,7 @@ pub(crate) fn find_monitor_for_point<R: Runtime>(
     y: f64,
 ) -> Option<(f64, f64, f64, f64, f64)> {
     let monitors = app
-        .get_webview_window("main")
+        .get_webview_window("history")
         .and_then(|w| w.available_monitors().ok())
         .or_else(|| {
             app.get_webview_window(INDICATOR_WINDOW_LABEL)
@@ -187,7 +187,7 @@ fn fixed_position(
 /// Position the indicator for `style` at `size`. Cursor-dot follows the cursor
 /// where the platform allows reading it, else sits at the bottom centre;
 /// fixed-float uses the configured `RecorderPosition`; the pill sits at top
-/// centre. Everything but the cursor itself is placed on `monitor`, or the main
+/// centre. Everything but the cursor itself is placed on `monitor`, or the History
 /// window's when none is given.
 fn position_for_style<R: Runtime>(
     app: &AppHandle<R>,
@@ -470,7 +470,7 @@ pub fn prewarm_indicator_window(app: &AppHandle) {
 
     // Spawn async task to pre-warm without blocking startup
     tauri::async_runtime::spawn(async move {
-        // Small delay to let the main window initialise first
+        // Small delay to let the History window initialise first
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
         if let Some(window) = app_handle.get_webview_window(INDICATOR_WINDOW_LABEL) {
@@ -530,7 +530,7 @@ pub(crate) mod testing {
     use tauri::Listener;
     use tauri::test::MockRuntime;
 
-    /// The indicator is the only window: the main window is closed. Also
+    /// The indicator is the only window: History is closed. Also
     /// returns the `dictation-notice` payloads as they arrive.
     pub(crate) fn mock_app() -> (tauri::App<MockRuntime>, Arc<Mutex<Vec<serde_json::Value>>>) {
         let app = tauri::test::mock_builder()

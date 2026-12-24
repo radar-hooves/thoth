@@ -1,6 +1,7 @@
-// The Input Device pane tells one coherent story per state: the banner, the
-// dropdown's shown value and the refresh control agree, and no raw device id
-// or "Select device…" shows while a device is in effect.
+// The Microphone group tells one story per state: the warning, the select's
+// shown value and the refresh control agree, and no raw device id or
+// "Select device…" shows while a device is in effect. The microphone opens
+// only from Test and closes with the tab or the window.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/svelte';
 
@@ -48,53 +49,71 @@ function mount(saved: string | null, devices: Array<typeof DJI>, bluetoothDefaul
 describe('AudioDeviceSelector states', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  const trigger = () => document.getElementById('audio-device-select')!;
+  const shown = () => waitFor(() => expect(trigger().textContent).toContain('DJI MIC MINI'));
+  const opened = () => invoke.mock.calls.filter(([c]) => c === 'start_audio_preview').length;
+
   it('saved device absent: names it, says what is used, shows it in the dropdown', async () => {
     mount(PLANTRONICS, [DJI]);
     await screen.findByText(/isn't connected, so Thoth is using DJI MIC MINI \(system default\)/);
-    expect(screen.getByText('Using System Default')).toBeTruthy();
-    const trigger = document.getElementById('audio-device-select')!;
-    expect(trigger.textContent).toContain('Plantronics Blackwire 3220 Series (not connected)');
-    expect(trigger.textContent).not.toContain('coreaudio:');
-    expect(screen.queryByText('Unknown Device')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    expect(trigger().textContent).toContain('Plantronics Blackwire 3220 Series (not connected)');
+    expect(trigger().textContent).not.toContain('coreaudio:');
     expect(screen.getAllByTitle('Refresh device list')).toHaveLength(1);
   });
 
-  it('saved device connected: active, dropdown shows its name', async () => {
+  it('saved device connected: dropdown shows its name, with no warning', async () => {
     mount(PLANTRONICS, [DJI, BLACKWIRE]);
-    await screen.findByText('Active Device');
-    expect(document.getElementById('audio-device-select')!.textContent).toContain('Plantronics Blackwire 3220 Series');
+    await waitFor(() =>
+      expect(trigger().textContent).toContain('Plantronics Blackwire 3220 Series')
+    );
+    expect(screen.queryByText(/Active Device|connected/)).toBeNull();
   });
 
-  it('system default: active, dropdown never reads "Select device…"', async () => {
+  it('system default: the dropdown never reads "Select device…"', async () => {
     mount(null, [DJI]);
-    await screen.findByText('DJI MIC MINI (System Default)');
-    const text = document.getElementById('audio-device-select')!.textContent ?? '';
-    expect(text).toContain('System Default (DJI MIC MINI)');
-    expect(text).not.toContain('Select device');
+    await waitFor(() => expect(trigger().textContent).toContain('System default (DJI MIC MINI)'));
+    expect(trigger().textContent).not.toContain('Select device');
   });
 
-  it('device returns: the pane follows the store back to the saved device', async () => {
+  it('device returns: the group follows the store back to the saved device', async () => {
     mount(PLANTRONICS, [DJI]);
     await screen.findByText(/isn't connected/);
     invoke.mockImplementation(async (cmd: string) => (cmd === 'list_audio_devices' ? [DJI, BLACKWIRE] : resolutionFor(PLANTRONICS, [DJI, BLACKWIRE])));
     await settingsStore.loadAudioDevices();
-    await waitFor(() => expect(screen.getByText('Active Device')).toBeTruthy());
-    expect(screen.queryByText(/isn't connected/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/isn't connected/)).toBeNull());
   });
 
-  it('Bluetooth default: banner and dropdown name the device recorded from', async () => {
+  it('Bluetooth default: the warning names the device recorded from', async () => {
     const PODS = { id: 'coreaudio:pods', name: 'AirPods Pro', is_default: true };
     const MAC = { id: 'coreaudio:mac', name: 'MacBook Microphone', is_default: false };
     mount(null, [PODS, MAC], true);
     await screen.findByText(/AirPods Pro is Bluetooth, so Thoth records from MacBook Microphone/);
-    expect(screen.getByText(/^MacBook Microphone \(System Default\)/)).toBeTruthy();
-    expect(screen.queryByText('DJI MIC MINI (System Default)')).toBeNull();
   });
 
   it('no input at all: says so', async () => {
     mount(PLANTRONICS, []);
     await screen.findByText(/no other input device is available/);
+  });
+
+  it('opens the microphone only from Test, and closes it when the window hides', async () => {
+    mount(null, [DJI]);
+    await shown();
+    expect(opened()).toBe(0);
+    await fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    await waitFor(() => expect(opened()).toBe(1));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await fireEvent(document, new Event('visibilitychange'));
+    expect(invoke).toHaveBeenCalledWith('stop_audio_preview');
+    expect(screen.getByRole('button', { name: 'Test' })).toBeTruthy();
+  });
+
+  it('closes the microphone when the tab unmounts', async () => {
+    const { unmount } = mount(null, [DJI]);
+    await shown();
+    await fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    await waitFor(() => expect(opened()).toBe(1));
+    unmount();
+    expect(invoke).toHaveBeenCalledWith('stop_audio_preview');
   });
 
   it('refresh re-enumerates and confirms', async () => {

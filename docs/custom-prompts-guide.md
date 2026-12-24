@@ -11,7 +11,7 @@ You need a model endpoint:
 - **[Ollama](https://ollama.com)** is the default. Install it, pull a model (for example `ollama pull llama3.2`), and make sure it is running.
 - Any **OpenAI-compatible endpoint** also works (LM Studio, llama.cpp's server, vLLM, and similar), which is handy if you already run one.
 
-Then open **Settings > AI Enhancement** in Thoth, turn it on, and confirm the endpoint and model. Once it is enabled you can pick a built-in prompt or write your own using the rest of this guide.
+Then open **Settings > Speech** in Thoth, turn on **Rewrite with local AI**, and confirm the provider and model (**Server…** holds the endpoint address). Once it is enabled you can pick a built-in prompt under **Prompt style**, or write your own with **Edit prompts…** using the rest of this guide.
 
 ## Quick start
 

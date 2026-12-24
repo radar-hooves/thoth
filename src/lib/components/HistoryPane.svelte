@@ -1,891 +1,500 @@
 <script lang="ts">
   /**
-   * History pane - 3-panel layout for managing transcription history.
-   *
-   * Reusable component that can be embedded in the Settings window or
-   * used standalone in the History window. Contains the full history UI
-   * without window chrome (title bar, drag region).
-   *
-   * Layout:
-   * - Left pane: Scrollable list of transcriptions
-   * - Main pane: Selected transcription details
-   * - Right pane (collapsible): Search and filter controls
+   * The History view: search and filters, the list, what is selected (or the
+   * file import), and the footer. The Trash reuses the same two panes.
    */
-
-  import { onMount } from 'svelte';
+  import { tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import type { TranscriptionRecord } from '../stores/history.svelte';
-  import { historyStore } from '../stores/history.svelte';
-  import { NO_SPEECH_SENTINEL } from '../stores/pipeline.svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '@poodle64/ui/button';
-  import { Input } from '@poodle64/ui/input';
-  import { Badge } from '@poodle64/ui/badge';
-  import { Checkbox } from '@poodle64/ui/checkbox';
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
-  import { EmptyState } from '#lib/components/common/index.js';
-  import HistoryList from './HistoryList.svelte';
-  import HistoryFilterPanel, { type FilterState } from './HistoryFilterPanel.svelte';
-  import ExportDialog from './ExportDialog.svelte';
-  import PerformanceDialog from './PerformanceDialog.svelte';
+  import { fileImport } from '../stores/file-import.svelte';
+  import { historyStore, type TranscriptionRecord } from '../stores/history.svelte';
+  import { formatTotalDuration } from '../utils/format';
+  import {
+    dayLabel,
+    filterRecords,
+    hasOriginal,
+    isFiltering,
+    timeLabel,
+    type HistoryFilter,
+  } from '../utils/history';
   import AudioPlayer from './AudioPlayer.svelte';
-  import Search from '@lucide/svelte/icons/search';
-  import Mic from '@lucide/svelte/icons/mic';
-  import Filter from '@lucide/svelte/icons/filter';
-  import Download from '@lucide/svelte/icons/download';
-  import BarChart2 from '@lucide/svelte/icons/bar-chart-2';
-  import Trash2 from '@lucide/svelte/icons/trash-2';
-  import Copy from '@lucide/svelte/icons/copy';
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import Info from '@lucide/svelte/icons/info';
-  import X from '@lucide/svelte/icons/x';
+  import HistoryDetail from './HistoryDetail.svelte';
+  import HistoryList from './HistoryList.svelte';
+  import HistoryToolbar from './HistoryToolbar.svelte';
+  import TranscribePane from './TranscribePane.svelte';
 
-  const defaultFilters: FilterState = {
-    searchQuery: '',
-    fromDate: '',
-    toDate: '',
-    minDuration: null,
-    maxDuration: null,
-    showEnhancedOnly: false,
-    showUnenhancedOnly: false,
-  };
+  interface Props {
+    /** False while Statistics is on screen: the keys are not ours then. */
+    active: boolean;
+    importOpen: boolean;
+    dragging: boolean;
+    isMac: boolean;
+    onexport: (ids: string[]) => void;
+  }
 
-  let deleteConfirm = $state<TranscriptionRecord | null>(null);
-  let showExportDialog = $state(false);
-  let showPerformanceDialog = $state(false);
-  let showFilterPanel = $state(false);
-  let showMetadata = $state(false);
-  let filters = $state<FilterState>({ ...defaultFilters });
-  let bulkSelectedIds = $state(new Set<string>());
-  let bulkDeleteConfirm = $state(false);
-  let clearAllConfirm = $state(false);
-  let bulkExportIds = $state<string[]>([]);
-  let retranscribingId = $state<string | null>(null);
+  let { active, importOpen = $bindable(), dragging, isMac, onexport }: Props = $props();
 
-  const bulkMode = $derived(bulkSelectedIds.size > 0);
+  const modKey = $derived(isMac ? '⌘' : 'Ctrl+');
 
-  const filteredRecords = $derived.by(() => {
-    let records = historyStore.records;
+  let inTrash = $state(false);
+  let typed = $state('');
+  let search = $state('');
+  let filter = $state<HistoryFilter>('all');
+  let from = $state('');
+  let to = $state('');
+  let checkedIds = $state.raw<ReadonlySet<string>>(new Set());
+  let trashSelectedId = $state<string | null>(null);
+  let pendingDelete = $state.raw<string[]>([]);
+  let pendingPurge = $state<string | null>(null);
+  let pasteTarget = $state<string | null>(null);
+  /** The record whose original text is on screen. */
+  let originalFor = $state<string | null>(null);
+  let searchInput = $state<HTMLInputElement>();
+  let player = $state<AudioPlayer>();
 
-    if (filters.searchQuery.trim()) {
-      const query = filters.searchQuery.toLowerCase();
-      records = records.filter(
-        (record) =>
-          record.text.toLowerCase().includes(query) ||
-          historyStore.formatDate(record.timestamp).toLowerCase().includes(query)
-      );
-    }
-
-    if (filters.fromDate) {
-      const fromDate = new Date(filters.fromDate);
-      fromDate.setHours(0, 0, 0, 0);
-      records = records.filter((record) => record.timestamp >= fromDate);
-    }
-
-    if (filters.toDate) {
-      const toDate = new Date(filters.toDate);
-      toDate.setHours(23, 59, 59, 999);
-      records = records.filter((record) => record.timestamp <= toDate);
-    }
-
-    if (filters.minDuration !== null) {
-      records = records.filter((record) => record.duration >= filters.minDuration!);
-    }
-
-    if (filters.maxDuration !== null) {
-      records = records.filter((record) => record.duration <= filters.maxDuration!);
-    }
-
-    if (filters.showEnhancedOnly) {
-      records = records.filter((record) => record.enhanced === true);
-    } else if (filters.showUnenhancedOnly) {
-      records = records.filter((record) => !record.enhanced);
-    }
-
-    return records;
+  const query = $derived({ text: search, filter, from, to, shortIds: historyStore.shortIds });
+  const filtering = $derived(isFiltering(query));
+  const items = $derived(
+    inTrash ? historyStore.trash : filterRecords(historyStore.records, query)
+  );
+  const selectedId = $derived(inTrash ? trashSelectedId : historyStore.selectedId);
+  const selected = $derived(items.find((r) => r.id === selectedId) ?? null);
+  const quarantines = $derived(filter === 'short');
+  const bulk = $derived(checkedIds.size > 0);
+  // A file held over the window shows the drop zone; only a drop keeps it.
+  const showImport = $derived(dragging || (importOpen && !inTrash));
+  const original = $derived(!!selected && originalFor === selected.id && hasOriginal(selected));
+  /** What Paste and ⌘C take: the selected record's text as shown. */
+  const shownText = $derived.by(() => {
+    if (inTrash || !selected) return '';
+    return original ? selected.rawText! : selected.text;
   });
 
-  const hasActiveFilters = $derived(
-    filters.searchQuery !== '' ||
-      filters.fromDate !== '' ||
-      filters.toDate !== '' ||
-      filters.minDuration !== null ||
-      filters.maxDuration !== null ||
-      filters.showEnhancedOnly ||
-      filters.showUnenhancedOnly
-  );
+  function select(id: string | null) {
+    if (inTrash) trashSelectedId = id;
+    else historyStore.select(id);
+  }
 
-  const allSelected = $derived(
-    filteredRecords.length > 0 && bulkSelectedIds.size === filteredRecords.length
-  );
+  // What is selected is always something on screen.
+  $effect(() => {
+    if (items.length && !items.some((r) => r.id === selectedId)) select(items[0]!.id);
+  });
 
-  const someSelected = $derived(bulkSelectedIds.size > 0 && !allSelected);
-
-  onMount(() => {
-    historyStore.loadRecords();
+  // A search or filter counts and finds across everything, not the loaded pages.
+  $effect(() => {
+    if (filtering && historyStore.hasMore) void historyStore.loadAll();
   });
 
   $effect(() => {
-    if (historyStore.error) {
-      toast.error(historyStore.error);
-      historyStore.clearError();
-    }
+    if (filter === 'short' && historyStore.total >= 0) void historyStore.loadShort();
   });
 
-  function handleFilterChange(newFilters: FilterState) {
-    filters = { ...newFilters };
+  $effect(() => {
+    void [search, filter, from, to, inTrash];
+    checkedIds = new Set();
+  });
+
+  let debounce: ReturnType<typeof setTimeout>;
+  function searchSoon() {
+    clearTimeout(debounce);
+    debounce = setTimeout(searchNow, 300);
+  }
+  function searchNow() {
+    clearTimeout(debounce);
+    search = typed;
+  }
+  function clearSearch() {
+    typed = '';
+    searchNow();
+    searchInput?.focus();
   }
 
-  function toggleFilterPanel() {
-    showFilterPanel = !showFilterPanel;
+  export async function focusSearch(selectAll = false): Promise<void> {
+    inTrash = false;
+    if (fileImport.phase === 'idle') importOpen = false;
+    await tick();
+    searchInput?.focus();
+    if (selectAll) searchInput?.select();
   }
 
-  function clearFilters() {
-    filters = { ...defaultFilters };
+  export function openImport(): void {
+    inTrash = false;
+    importOpen = true;
+    void fileImport.pick();
   }
 
-  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  function handleSearchInput(event: Event) {
-    const target = event.target as HTMLInputElement;
-    const value = target.value;
+  export function acceptDrop(path: string): void {
+    inTrash = false;
+    importOpen = true;
+    void fileImport.start(path);
+  }
 
-    if (searchDebounceTimer) {
-      clearTimeout(searchDebounceTimer);
+  export async function refreshPasteTarget(): Promise<void> {
+    try {
+      pasteTarget = (await invoke<string | null>('paste_target')) ?? null;
+    } catch {
+      pasteTarget = null;
     }
-
-    searchDebounceTimer = setTimeout(() => {
-      filters = { ...filters, searchQuery: value };
-      searchDebounceTimer = null;
-    }, 300);
   }
 
-  function handleSelect(item: TranscriptionRecord) {
-    historyStore.selectRecord(item.id);
-  }
-
-  async function handleCopy(item: TranscriptionRecord) {
-    const success = await historyStore.copyToClipboard(item.text);
-    if (success) {
-      toast.success('Copied to clipboard');
+  async function paste() {
+    // Settle the search first, so Enter never pastes what it is about to filter out.
+    searchNow();
+    if (filtering) await historyStore.loadAll();
+    await tick();
+    if (!shownText.trim()) return;
+    try {
+      await invoke('paste_to_previous_app', { text: shownText });
+    } catch (e) {
+      toast.error(`Could not paste: ${e}`);
     }
   }
 
-  async function handleCopySelected() {
-    if (historyStore.selectedRecord) {
-      await handleCopy(historyStore.selectedRecord);
+  async function view(id: string | null) {
+    typed = search = from = to = '';
+    filter = 'all';
+    await historyStore.reload();
+    if (id) historyStore.select(id);
+    importOpen = false;
+    fileImport.dismiss();
+  }
+
+  function pick(item: TranscriptionRecord, event: MouseEvent) {
+    importOpen = false;
+    if (!inTrash && (event.metaKey || event.ctrlKey)) {
+      const next = new Set(checkedIds);
+      if (!next.delete(item.id)) next.add(item.id);
+      checkedIds = next;
+    } else if (!inTrash && event.shiftKey && selectedId) {
+      const ends = [selectedId, item.id].map((id) => items.findIndex((r) => r.id === id));
+      const range = items.slice(Math.min(...ends), Math.max(...ends) + 1);
+      checkedIds = new Set([...checkedIds, ...range.map((r) => r.id)]);
+    } else {
+      select(item.id);
     }
   }
 
-  function handleDeleteRequest(item: TranscriptionRecord) {
-    deleteConfirm = item;
+  function move(to: number) {
+    const next = items[Math.max(0, Math.min(items.length - 1, to))];
+    if (!next) return;
+    importOpen = false;
+    select(next.id);
+    if (to >= items.length - 1 && !inTrash && !filtering) void historyStore.loadMore();
+  }
+
+  function requestDelete(item: TranscriptionRecord) {
+    if (inTrash) pendingPurge = item.id;
+    else pendingDelete = [item.id];
   }
 
   async function confirmDelete() {
-    if (deleteConfirm) {
-      await historyStore.deleteRecord(deleteConfirm.id);
-      deleteConfirm = null;
-    }
-  }
-
-  function cancelDelete() {
-    deleteConfirm = null;
-  }
-
-  function handleDeleteSelected() {
-    if (historyStore.selectedRecord) {
-      handleDeleteRequest(historyStore.selectedRecord);
-    }
-  }
-
-  async function handleRetranscribe() {
-    const selected = historyStore.selectedRecord;
-    if (!selected?.audioPath || retranscribingId) return;
-
-    const id = selected.id;
-    retranscribingId = id;
-
-    try {
-      const result = await invoke<{
-        success: boolean;
-        text: string;
-        rawText: string;
-        isEnhanced: boolean;
-        transcriptionModelName: string | null;
-        transcriptionDurationSeconds: number | null;
-        enhancementModelName: string | null;
-        enhancementDurationSeconds: number | null;
-        error: string | null;
-      }>('pipeline_retranscribe', { transcriptionId: id });
-
-      if (result.success) {
-        historyStore.updateRecord(id, {
-          text: result.text,
-          rawText: result.rawText || undefined,
-          enhanced: result.isEnhanced,
-          transcriptionModelName: result.transcriptionModelName ?? undefined,
-          transcriptionDurationSeconds: result.transcriptionDurationSeconds ?? undefined,
-          enhancementModelName: result.enhancementModelName ?? undefined,
-          enhancementDurationSeconds: result.enhancementDurationSeconds ?? undefined,
-        });
-        toast.success('Retranscription complete');
-      } else {
-        toast.error(result.error ?? 'Retranscription failed');
-      }
-    } catch (e) {
-      const msg = `${e}`;
-      if (msg.includes(NO_SPEECH_SENTINEL)) {
-        toast.info('No speech detected');
-      } else {
-        toast.error(msg);
-      }
-    } finally {
-      retranscribingId = null;
-    }
-  }
-
-  function handleLoadMore() {
-    historyStore.loadMore();
-  }
-
-  function handleGlobalKeydown(event: KeyboardEvent) {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'a') {
-      const target = event.target as HTMLElement;
-      if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') {
-        event.preventDefault();
-        selectAll();
-      }
-    }
-    if (event.key === 'Escape' && bulkSelectedIds.size > 0) {
-      deselectAll();
-    }
-    if ((event.key === 'Backspace' || event.key === 'Delete') && bulkSelectedIds.size > 0) {
-      const target = event.target as HTMLElement;
-      if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') {
-        event.preventDefault();
-        handleBulkDeleteRequest();
-      }
-    }
-  }
-
-  function formatProcessingTime(seconds: number): string {
-    return `${seconds.toFixed(1)}s`;
-  }
-
-  function hasMetadata(record: TranscriptionRecord): boolean {
-    return !!(
-      record.transcriptionModelName ||
-      record.transcriptionDurationSeconds ||
-      record.enhancementModelName ||
-      record.enhancementDurationSeconds ||
-      record.audioPath ||
-      record.enhancementPrompt
+    const ids = pendingDelete;
+    pendingDelete = [];
+    const at = items.findIndex((r) => r.id === selectedId);
+    const survivor = [...items.slice(at), ...items.slice(0, at).reverse()].find(
+      (r) => !ids.includes(r.id)
     );
+    const done = quarantines ? await historyStore.quarantine(ids) : await historyStore.remove(ids);
+    if (!done) return;
+    checkedIds = new Set();
+    select(survivor?.id ?? null);
+    const what = `${ids.length} transcription${ids.length === 1 ? '' : 's'}`;
+    toast.success(quarantines ? `Moved ${what} to Trash` : `Deleted ${what}`);
   }
 
-  function handleBulkToggle(item: TranscriptionRecord) {
-    const next = new Set(bulkSelectedIds);
-    if (next.has(item.id)) {
-      next.delete(item.id);
+  function onkeydown(event: KeyboardEvent) {
+    if (!active || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+    const inSearch = target === searchInput;
+    const typing = !inSearch && target.matches('input, textarea, select');
+    const inList = !!target.closest('[role="listbox"]');
+    const free = target === document.body || inList || inSearch;
+    const mod = event.metaKey || event.ctrlKey;
+    const at = items.findIndex((r) => r.id === selectedId);
+
+    if (event.key === 'Escape') {
+      if (typed) clearSearch();
+      else if (bulk) checkedIds = new Set();
+      else return;
+    } else if (typing) {
+      return;
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      searchNow();
+      move(at + (event.key === 'ArrowDown' ? 1 : -1));
+    } else if (inList && (event.key === 'Home' || event.key === 'End')) {
+      move(event.key === 'Home' ? 0 : items.length - 1);
+    } else if (event.key === 'Enter' && free && !mod && !event.repeat && !inTrash) {
+      void paste();
+    } else if (event.key === ' ' && free && !(inSearch && typed)) {
+      player?.toggle();
+    } else if (mod && event.key === 'a' && !inSearch && !inTrash) {
+      void historyStore.loadAll().then(() => (checkedIds = new Set(items.map((r) => r.id))));
+    } else if ((event.key === 'Backspace' || event.key === 'Delete') && bulk && !inSearch) {
+      pendingDelete = [...checkedIds];
     } else {
-      next.add(item.id);
+      return;
     }
-    bulkSelectedIds = next;
+    event.preventDefault();
   }
 
-  function toggleSelectAll() {
-    if (allSelected) {
-      deselectAll();
-    } else {
-      selectAll();
+  /** ⌘C takes the text on screen, unless something is selected to copy. */
+  function copyable(): string | null {
+    const focus = document.activeElement;
+    if (!active || !shownText.trim()) return null;
+    if (window.getSelection()?.toString()) return null;
+    if (focus instanceof HTMLInputElement && focus.selectionStart !== focus.selectionEnd) {
+      return null;
     }
+    return focus?.closest('[role="dialog"], [role="alertdialog"]') ? null : shownText;
   }
 
-  function selectAll() {
-    bulkSelectedIds = new Set(filteredRecords.map((r) => r.id));
-  }
+  $effect(() => {
+    const oncopy = (event: ClipboardEvent) => {
+      const text = copyable();
+      if (text === null) return;
+      event.preventDefault();
+      event.clipboardData?.setData('text/plain', text);
+      toast.success('Copied to clipboard');
+    };
+    // WebKit fires `copy` with nothing selected only when `beforecopy` is claimed.
+    const onbeforecopy = (event: Event) => {
+      if (copyable() !== null) event.preventDefault();
+    };
+    document.addEventListener('copy', oncopy);
+    document.addEventListener('beforecopy', onbeforecopy);
+    return () => {
+      document.removeEventListener('copy', oncopy);
+      document.removeEventListener('beforecopy', onbeforecopy);
+    };
+  });
 
-  function deselectAll() {
-    bulkSelectedIds = new Set();
-  }
-
-  function handleBulkDeleteRequest() {
-    if (bulkSelectedIds.size > 0) {
-      bulkDeleteConfirm = true;
-    }
-  }
-
-  async function confirmBulkDelete() {
-    const ids = [...bulkSelectedIds];
-    const count = ids.length;
-    const success = await historyStore.deleteRecords(ids);
-    if (success) {
-      bulkSelectedIds = new Set();
-      toast.success(`Deleted ${count} transcription${count === 1 ? '' : 's'}`);
-    }
-    bulkDeleteConfirm = false;
-  }
-
-  function cancelBulkDelete() {
-    bulkDeleteConfirm = false;
-  }
-
-  function handleClearAllRequest() {
-    clearAllConfirm = true;
-  }
-
-  async function confirmClearAll() {
-    const success = await historyStore.deleteAll();
-    if (success) {
-      bulkSelectedIds = new Set();
-      toast.success('All history cleared');
-    }
-    clearAllConfirm = false;
-  }
-
-  function handleBulkExport() {
-    bulkExportIds = [...bulkSelectedIds];
-    showExportDialog = true;
-  }
-
-  const hasActiveModal = $derived(deleteConfirm !== null || bulkDeleteConfirm || clearAllConfirm);
+  const hints = $derived.by(() => {
+    if (inTrash) return [['↑↓', 'Select'], ['Space', 'Play']];
+    const last = typed ? ['Esc', 'Clear search'] : [`${modKey}O`, 'Transcribe file'];
+    return [
+      ['↑↓', 'Select'],
+      ['↵', pasteTarget ? `Paste to ${pasteTarget}` : 'Paste'],
+      [`${modKey}C`, 'Copy'],
+      ...(showImport ? [] : [['Space', 'Play']]),
+      last,
+    ];
+  });
 </script>
 
-<svelte:window onkeydown={hasActiveModal ? undefined : handleGlobalKeydown} />
+<svelte:window {onkeydown} />
 
-<div class="relative flex h-full w-full flex-col bg-background">
-  <!-- Toolbar -->
-  <div
-    class="flex min-h-[44px] items-center justify-between gap-2 border-b bg-muted/50 px-3 py-1.5"
-  >
-    {#if bulkMode}
-      <!-- Bulk selection toolbar -->
-      <div class="flex flex-1 items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          onclick={toggleSelectAll}
-          type="button"
-          title={allSelected ? 'Deselect all' : 'Select all'}
-          aria-label={allSelected ? 'Deselect all' : 'Select all'}
-          class="h-7 w-7"
-        >
-          <Checkbox
-            checked={allSelected}
-            indeterminate={someSelected}
-            class="pointer-events-none"
-          />
-        </Button>
-        <span class="text-sm font-medium text-primary">{bulkSelectedIds.size} selected</span>
-      </div>
-      <div class="flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={handleBulkExport}
-          type="button"
-          class="h-7 gap-1.5 text-xs"
-        >
-          <Download class="size-3.5" />
-          Export
-        </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          onclick={handleBulkDeleteRequest}
-          type="button"
-          class="h-7 gap-1.5 text-xs"
-        >
-          <Trash2 class="size-3.5" />
-          Delete
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          onclick={deselectAll}
-          type="button"
-          title="Cancel selection"
-          class="h-7 w-7"
-        >
-          <X class="size-4" />
-        </Button>
-      </div>
+{#snippet bulkActions()}
+  <span class="text-primary text-[0.8125rem] font-semibold">{checkedIds.size} selected</span>
+  <Button variant="outline" size="sm" class="h-7" onclick={() => onexport([...checkedIds])}>
+    Export
+  </Button>
+  <Button variant="destructive" size="sm" class="h-7" onclick={() => (pendingDelete = [...checkedIds])}>
+    {quarantines ? 'Move to Trash' : 'Delete'}
+  </Button>
+  <Button variant="ghost" size="sm" class="h-7" onclick={() => (checkedIds = new Set())}>Cancel</Button>
+{/snippet}
+
+<div class="flex min-h-0 flex-1 flex-col">
+  <div class="border-border/60 flex h-[42px] flex-none items-center justify-between gap-3 border-b px-3.5">
+    {#if inTrash}
+      <h2 class="text-[0.8125rem] font-semibold">Trash</h2>
+      <span class="text-muted-foreground text-xs">Recordings here can be restored</span>
     {:else}
-      <!-- Default toolbar -->
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          onclick={toggleSelectAll}
-          type="button"
-          title="Select all"
-          aria-label="Select all"
-          disabled={filteredRecords.length === 0}
-          class="h-7 w-7 shrink-0"
-        >
-          <Checkbox class="pointer-events-none" />
-        </Button>
-        <div class="relative flex min-w-0 flex-1 items-center" style="max-width: 240px;">
-          <Search class="absolute left-2.5 size-3.5 text-muted-foreground pointer-events-none" />
-          <Input
-            type="search"
-            placeholder="Search..."
-            value={filters.searchQuery}
-            oninput={handleSearchInput}
-            class="h-7 pl-8 text-xs"
-          />
-        </div>
-        <span class="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-          {#if hasActiveFilters}
-            {filteredRecords.length} of {historyStore.records.length}
-          {:else}
-            {filteredRecords.length}
-          {/if}
-        </span>
-      </div>
-
-      <div class="flex shrink-0 items-center gap-1">
-        {#if hasActiveFilters && !showFilterPanel}
-          <Button
-            variant="ghost"
-            size="sm"
-            onclick={clearFilters}
-            type="button"
-            class="h-7 text-xs"
-          >
-            Clear
-          </Button>
-        {/if}
-        <Button
-          variant={showFilterPanel ? 'default' : 'outline'}
-          size="icon"
-          onclick={toggleFilterPanel}
-          aria-expanded={showFilterPanel}
-          aria-label="Toggle filter panel"
-          type="button"
-          class="relative h-7 w-7"
-        >
-          <Filter class="size-3.5" />
-          {#if hasActiveFilters}
-            <span
-              class="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary border-2 border-background"
-            ></span>
-          {/if}
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          onclick={() => (showPerformanceDialog = true)}
-          title="Performance analysis"
-          type="button"
-          class="h-7 w-7"
-        >
-          <BarChart2 class="size-3.5" />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          onclick={() => (showExportDialog = true)}
-          title="Export transcriptions"
-          type="button"
-          class="h-7 w-7"
-        >
-          <Download class="size-3.5" />
-        </Button>
-      </div>
-    {/if}
-  </div>
-
-  <!-- Content area -->
-  <div class="flex flex-1 overflow-hidden">
-    <!-- List panel -->
-    <aside class="flex w-[320px] min-w-[280px] flex-col border-r">
-      <div class="min-h-0 flex-1 overflow-hidden">
-        <HistoryList
-          items={filteredRecords}
-          selectedId={historyStore.selectedId}
-          {bulkSelectedIds}
-          onSelect={handleSelect}
-          onBulkToggle={handleBulkToggle}
-          onCopy={handleCopy}
-          onDelete={handleDeleteRequest}
-          onLoadMore={handleLoadMore}
-          isLoading={historyStore.pagination.isLoading}
-          hasMore={historyStore.pagination.hasMore && !hasActiveFilters}
-        >
-          {#snippet emptyState()}
-            {#if hasActiveFilters}
-              <EmptyState
-                icon={Search}
-                title="No matches"
-                description="Try adjusting your search or filters."
-                class="h-full"
-              >
-                {#snippet action()}
-                  <Button variant="outline" size="sm" onclick={clearFilters} type="button">
-                    Clear filters
-                  </Button>
-                {/snippet}
-              </EmptyState>
-            {:else}
-              <EmptyState
-                icon={Mic}
-                title="No transcriptions yet"
-                description="Record or import audio to get started."
-                class="h-full"
-              />
-            {/if}
-          {/snippet}
-        </HistoryList>
-      </div>
-      {#if historyStore.records.length > 0}
-        <div class="shrink-0 border-t bg-muted/30 px-3 py-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onclick={handleClearAllRequest}
-            type="button"
-            class="w-full h-7 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-          >
-            Clear All History
-          </Button>
-        </div>
-      {/if}
-    </aside>
-
-    <!-- Detail panel -->
-    <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
-      {#if historyStore.selectedRecord}
-        {@const selected = historyStore.selectedRecord}
-        <div class="flex flex-col gap-1 border-b bg-muted/30 px-4 py-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-3">
-              <span class="text-sm font-medium">{historyStore.formatDate(selected.timestamp)}</span>
-              {#if selected.duration > 0}
-                <span class="text-sm text-muted-foreground"
-                  >{historyStore.formatDuration(selected.duration)}</span
-                >
-              {/if}
-              {#if selected.enhanced}
-                <Badge class="h-5 px-2 text-xs">Enhanced</Badge>
-              {/if}
-            </div>
-            <div class="flex shrink-0 items-center gap-1">
-              <Button
-                variant="default"
-                size="icon"
-                onclick={handleCopySelected}
-                disabled={!selected.text.trim()}
-                type="button"
-                title="Copy to clipboard"
-                class="h-7 w-7"
-              >
-                <Copy class="size-3.5" />
-              </Button>
-              {#if hasMetadata(selected)}
-                <Button
-                  variant={showMetadata ? 'default' : 'outline'}
-                  size="sm"
-                  onclick={() => (showMetadata = !showMetadata)}
-                  title="Toggle metadata"
-                  type="button"
-                  class="h-7 gap-1.5 text-xs"
-                >
-                  <Info class="size-3.5" />
-                  Info
-                </Button>
-              {/if}
-              {#if selected.audioPath}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={handleRetranscribe}
-                  disabled={retranscribingId !== null}
-                  title="Re-run transcription with current model"
-                  type="button"
-                  class="h-7 gap-1.5 text-xs"
-                >
-                  <RotateCcw class="size-3.5" />
-                  {retranscribingId ? 'Redo...' : 'Redo'}
-                </Button>
-              {/if}
-              <Button
-                variant="outline"
-                size="icon"
-                onclick={handleDeleteSelected}
-                type="button"
-                title="Delete transcription"
-                class="h-7 w-7 border-destructive/40 text-destructive hover:bg-destructive/10"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
-          </div>
-          <div class="text-xs text-muted-foreground">
-            {selected.timestamp.toLocaleString('en-AU', {
-              weekday: 'long',
-              year: 'numeric',
-              month: 'long',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
-          </div>
-        </div>
-
-        <div class="flex-1 overflow-y-auto p-4">
-          {#if !selected.text.trim()}
-            <p class="italic text-muted-foreground">No words came back</p>
-            <p class="mt-1 text-sm text-muted-foreground">
-              Press Redo to transcribe the recording again.
-            </p>
-          {:else if selected.enhanced && selected.rawText}
-            <div class="flex flex-col gap-4">
-              <div class="max-w-[90%] self-start rounded-xl border bg-muted/50 p-3">
-                <div class="mb-2 flex items-center justify-between">
-                  <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                    >Original</span
-                  >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onclick={() => handleCopy({ ...selected, text: selected.rawText! })}
-                    type="button"
-                    title="Copy original text"
-                    class="h-6 w-6 opacity-0 hover:opacity-100 group-hover:opacity-100 [.bubble:hover_&]:opacity-100"
-                  >
-                    <Copy class="size-3.5" />
-                  </Button>
-                </div>
-                <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-                  {selected.rawText}
-                </p>
-              </div>
-              <div
-                class="max-w-[90%] self-end rounded-xl border border-primary/25 bg-primary/10 p-3"
-              >
-                <div class="mb-2 flex items-center justify-between">
-                  <span class="text-xs font-semibold uppercase tracking-wide text-primary"
-                    >Enhanced</span
-                  >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onclick={() => handleCopy(selected)}
-                    type="button"
-                    title="Copy enhanced text"
-                    class="h-6 w-6 opacity-0 hover:opacity-100"
-                  >
-                    <Copy class="size-3.5" />
-                  </Button>
-                </div>
-                <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-                  {selected.text}
-                </p>
-              </div>
-            </div>
-          {:else}
-            <p class="whitespace-pre-wrap leading-relaxed text-foreground">{selected.text}</p>
-          {/if}
-        </div>
-
-        {#if selected.audioPath}
-          <div class="border-t px-4 py-2">
-            <AudioPlayer audioPath={selected.audioPath} />
-          </div>
-        {/if}
-
-        {#if showMetadata && hasMetadata(selected)}
-          <div class="border-t bg-muted/30 px-4 py-3">
-            <div class="flex flex-col gap-1.5">
-              {#if selected.transcriptionModelName}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground">Model</span>
-                  <span class="min-w-0 font-mono text-xs text-foreground"
-                    >{selected.transcriptionModelName}</span
-                  >
-                </div>
-              {/if}
-              {#if selected.transcriptionDurationSeconds}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground"
-                    >Transcription time</span
-                  >
-                  <span class="text-xs text-foreground"
-                    >{formatProcessingTime(selected.transcriptionDurationSeconds)}</span
-                  >
-                </div>
-              {/if}
-              {#if selected.duration > 0 && selected.transcriptionDurationSeconds}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground"
-                    >Speed (RTFX)</span
-                  >
-                  <span class="text-xs text-foreground"
-                    >{(selected.duration / selected.transcriptionDurationSeconds).toFixed(1)}x</span
-                  >
-                </div>
-              {/if}
-              {#if selected.enhancementModelName}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground"
-                    >Enhancement model</span
-                  >
-                  <span
-                    class="min-w-0 truncate font-mono text-xs text-foreground"
-                    title={selected.enhancementModelName}>{selected.enhancementModelName}</span
-                  >
-                </div>
-              {/if}
-              {#if selected.enhancementDurationSeconds}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground"
-                    >Enhancement time</span
-                  >
-                  <span class="text-xs text-foreground"
-                    >{formatProcessingTime(selected.enhancementDurationSeconds)}</span
-                  >
-                </div>
-              {/if}
-              {#if selected.audioPath}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground"
-                    >Audio file</span
-                  >
-                  <span
-                    class="min-w-0 truncate font-mono text-xs text-foreground"
-                    title={selected.audioPath}>{selected.audioPath.split('/').pop()}</span
-                  >
-                </div>
-              {/if}
-              {#if selected.enhancementPrompt}
-                <div class="flex items-baseline gap-4">
-                  <span class="min-w-[100px] shrink-0 text-xs text-muted-foreground">Prompt</span>
-                  <span
-                    class="min-w-0 truncate text-xs text-foreground"
-                    title={selected.enhancementPrompt}
-                    >{selected.enhancementPrompt.slice(0, 60)}{selected.enhancementPrompt.length >
-                    60
-                      ? '...'
-                      : ''}</span
-                  >
-                </div>
-              {/if}
-            </div>
-          </div>
-        {/if}
-      {:else}
-        <div
-          class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground"
-        >
-          <svg
-            class="size-12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-          <p class="text-sm">Select a transcription to view details</p>
-        </div>
-      {/if}
-    </main>
-
-    {#if showFilterPanel}
-      <HistoryFilterPanel
-        bind:filters
-        onchange={handleFilterChange}
-        onclose={() => (showFilterPanel = false)}
-        matchCount={filteredRecords.length}
-        totalCount={historyStore.records.length}
+      <HistoryToolbar
+        bind:value={typed}
+        bind:filter
+        bind:from
+        bind:to
+        bind:input={searchInput}
+        matches={search ? items.length : null}
+        {modKey}
+        onsearch={searchSoon}
+        onclear={clearSearch}
+        actions={bulk ? bulkActions : undefined}
       />
     {/if}
   </div>
 
-  <!-- Delete single record confirmation -->
-  <AlertDialog.Root
-    open={deleteConfirm !== null}
-    onOpenChange={(open) => {
-      if (!open) cancelDelete();
-    }}
-  >
-    <AlertDialog.Content>
-      <AlertDialog.Header>
-        <AlertDialog.Title>Delete Transcription</AlertDialog.Title>
-        <AlertDialog.Description>
-          Are you sure you want to delete this transcription? This action cannot be undone.
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      {#if deleteConfirm}
-        <p class="rounded-md bg-muted px-3 py-2 text-sm italic text-muted-foreground">
-          {deleteConfirm.text.slice(0, 100) || 'No words came back'}{deleteConfirm.text.length > 100
-            ? '...'
-            : ''}
-        </p>
+  <div class="flex min-h-0 flex-1">
+    <aside class="border-border w-[300px] flex-none border-r">
+      <HistoryList
+        {items}
+        query={inTrash ? '' : search}
+        matches={!inTrash && search.trim() !== ''}
+        {selectedId}
+        {checkedIds}
+        emptyText={inTrash ? 'The Trash is empty.' : filtering ? 'No matches' : 'No dictations yet'}
+        hasMore={!inTrash && !filtering && historyStore.hasMore}
+        deleteLabel={inTrash ? 'Delete permanently' : quarantines ? 'Move to Trash' : 'Delete'}
+        onpick={pick}
+        oncopy={(item) => historyStore.copy(item.text)}
+        ondelete={requestDelete}
+        onmore={() => historyStore.loadMore()}
+      />
+    </aside>
+
+    <main class="flex min-w-0 flex-1 flex-col">
+      {#if showImport}
+        <TranscribePane {dragging} onview={view} />
+      {:else if selected && inTrash}
+        <div class="border-border/60 flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+          <div>
+            <h2 class="text-[0.8125rem] font-semibold">
+              {dayLabel(selected.timestamp)}, {timeLabel(selected.timestamp)}
+            </h2>
+            <p class="text-muted-foreground mt-0.5 text-xs">{formatTotalDuration(selected.duration)}</p>
+          </div>
+          <div class="ml-auto flex gap-1.5">
+            <Button size="sm" class="h-7" onclick={() => historyStore.restore(selected.id)}>
+              Restore
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              class="text-destructive h-7"
+              onclick={() => (pendingPurge = selected.id)}
+            >
+              Delete permanently
+            </Button>
+          </div>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <p class="max-w-[58ch] text-sm leading-relaxed select-text">
+            {selected.text || 'No words came back'}
+          </p>
+        </div>
+        {#if selected.audioPath}
+          <AudioPlayer bind:this={player} audioPath={selected.audioPath} />
+        {/if}
+      {:else if selected}
+        <HistoryDetail
+          record={selected}
+          query={search}
+          text={shownText}
+          {original}
+          onoriginal={(on) => (originalFor = on ? selected.id : null)}
+          bind:player
+          {pasteTarget}
+          onpaste={paste}
+          ondelete={requestDelete}
+        />
+      {:else}
+        <div class="text-muted-foreground m-auto max-w-72 p-6 text-center text-[0.8125rem]">
+          {#if inTrash}
+            Nothing in the Trash.
+          {:else if filtering}
+            Nothing matches. Clear the search or choose All.
+          {:else}
+            Press your record key and speak, or transcribe a file. What you dictate is kept here.
+          {/if}
+        </div>
       {/if}
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel onclick={cancelDelete}>Cancel</AlertDialog.Cancel>
-        <AlertDialog.Action onclick={confirmDelete} variant="destructive">
-          Delete
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  </AlertDialog.Root>
+    </main>
+  </div>
 
-  <!-- Bulk delete confirmation -->
-  <AlertDialog.Root
-    open={bulkDeleteConfirm}
-    onOpenChange={(open) => {
-      if (!open) cancelBulkDelete();
-    }}
+  <footer
+    class="bg-card border-border/60 text-muted-foreground flex h-8 flex-none items-center justify-between gap-3 overflow-hidden border-t px-4 text-xs whitespace-nowrap"
   >
-    <AlertDialog.Content>
-      <AlertDialog.Header>
-        <AlertDialog.Title>Delete {bulkSelectedIds.size} Transcriptions</AlertDialog.Title>
-        <AlertDialog.Description>
-          Are you sure you want to delete {bulkSelectedIds.size} transcription{bulkSelectedIds.size ===
-          1
-            ? ''
-            : 's'}? This action cannot be undone.
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel onclick={cancelBulkDelete}>Cancel</AlertDialog.Cancel>
-        <AlertDialog.Action onclick={confirmBulkDelete} variant="destructive">
-          Delete {bulkSelectedIds.size}
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  </AlertDialog.Root>
-
-  <!-- Clear all confirmation -->
-  <AlertDialog.Root
-    open={clearAllConfirm}
-    onOpenChange={(open) => {
-      if (!open) clearAllConfirm = false;
-    }}
-  >
-    <AlertDialog.Content>
-      <AlertDialog.Header>
-        <AlertDialog.Title>Clear All History</AlertDialog.Title>
-        <AlertDialog.Description>
-          This will permanently delete all {historyStore.records.length} transcription{historyStore
-            .records.length === 1
-            ? ''
-            : 's'}. This action cannot be undone.
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel onclick={() => (clearAllConfirm = false)}>Cancel</AlertDialog.Cancel>
-        <AlertDialog.Action onclick={confirmClearAll} variant="destructive">
-          Clear All
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  </AlertDialog.Root>
-
-  <ExportDialog bind:open={showExportDialog} selectedIds={bulkExportIds} />
-  <PerformanceDialog bind:open={showPerformanceDialog} />
+    <div class="flex items-center gap-1 tabular-nums">
+      {#if inTrash}
+        <button type="button" class="hover:text-foreground" onclick={() => (inTrash = false)}>
+          ← History
+        </button>
+      {:else}
+        <span>
+          {filtering ? `${items.length.toLocaleString('en-AU')} of ` : ''}{historyStore.total.toLocaleString(
+            'en-AU'
+          )} dictation{historyStore.total === 1 ? '' : 's'} ·
+        </span>
+        <button
+          type="button"
+          class="hover:text-foreground"
+          onclick={() => {
+            inTrash = true;
+            importOpen = false;
+          }}
+        >
+          Trash ({historyStore.trash.length})
+        </button>
+      {/if}
+    </div>
+    <ul class="flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="Keys">
+      {#each hints as [key, label] (key)}
+        <li class="flex items-center gap-1">
+          <kbd class="bg-muted border-border-strong text-foreground rounded border px-1.5 font-mono text-[0.6875rem]">
+            {key}
+          </kbd>
+          <span class="max-w-36 truncate">{label}</span>
+        </li>
+      {/each}
+    </ul>
+  </footer>
 </div>
+
+<AlertDialog.Root
+  open={pendingDelete.length > 0}
+  onOpenChange={(open) => {
+    if (!open) pendingDelete = [];
+  }}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      {@const many = pendingDelete.length > 1}
+      <AlertDialog.Title>
+        {quarantines ? 'Move' : 'Delete'}
+        {many ? `${pendingDelete.length} transcriptions` : 'this transcription'}{quarantines
+          ? ' to Trash'
+          : ''}?
+      </AlertDialog.Title>
+      <AlertDialog.Description>
+        {quarantines
+          ? 'You can restore from the Trash. Audio files are moved, not deleted.'
+          : 'This cannot be undone.'}
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    {#if pendingDelete.length === 1}
+      {@const doomed = items.find((r) => r.id === pendingDelete[0])}
+      <div class="bg-muted text-muted-foreground rounded-md px-3 py-2 text-sm italic">
+        <p class="line-clamp-3">{doomed?.text || 'No words came back'}</p>
+      </div>
+    {/if}
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={confirmDelete}>
+        {quarantines ? 'Move to Trash' : 'Delete'}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root
+  open={pendingPurge !== null}
+  onOpenChange={(open) => {
+    if (!open) pendingPurge = null;
+  }}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete this recording permanently?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Its audio and transcription are removed for good; this cannot be undone.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        variant="destructive"
+        onclick={() => {
+          const id = pendingPurge;
+          pendingPurge = null;
+          if (id) void historyStore.purge(id);
+        }}
+      >
+        Delete permanently
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

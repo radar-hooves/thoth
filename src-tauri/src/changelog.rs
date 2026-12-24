@@ -165,10 +165,10 @@ fn parse_item(bullet: &str) -> NotesItem {
     }
 }
 
-/// The release notes to show on this launch, if any (#113).
+/// The running version's release notes, if they are to be shown (#113).
 ///
-/// `Some` only when the running version differs from the one already seen AND
-/// the changelog has an entry for it. Both halves matter: a build whose
+/// Unforced, `Some` only when the running version differs from the one already
+/// seen AND the changelog has an entry for it; `force` shows them when seen. Both halves matter: a build whose
 /// version is not in the changelog (a local `cargo run`, a release whose entry
 /// was not written) shows nothing rather than an empty modal.
 ///
@@ -177,14 +177,18 @@ fn parse_item(bullet: &str) -> NotesItem {
 /// only signal that this is a first launch and it is overwritten moments
 /// later.
 #[tauri::command]
-pub fn whats_new(version: String) -> Option<ReleaseNotes> {
+pub fn whats_new(force: bool) -> Option<ReleaseNotes> {
     let seen = crate::config::get_config()
         .ok()
         .and_then(|c| c.general.whats_new_seen_version);
-    if seen.as_deref() == Some(version.as_str()) {
+    notes_for(env!("CARGO_PKG_VERSION"), seen.as_deref(), force)
+}
+
+fn notes_for(version: &str, seen: Option<&str>, force: bool) -> Option<ReleaseNotes> {
+    if !force && seen == Some(version) {
         return None;
     }
-    release(&version)
+    release(version)
 }
 
 /// Record that this version's notes have been seen, so they are shown once.
@@ -262,6 +266,13 @@ mod tests {
 
         assert!(release("1999.1.0").is_none());
         assert!(release("Unreleased").is_none());
+    }
+
+    #[test]
+    fn seen_notes_come_back_only_when_asked_for() {
+        assert!(notes_for("2026.6.7", None, false).is_some());
+        assert!(notes_for("2026.6.7", Some("2026.6.7"), false).is_none());
+        assert!(notes_for("2026.6.7", Some("2026.6.7"), true).is_some());
     }
 
     #[test]

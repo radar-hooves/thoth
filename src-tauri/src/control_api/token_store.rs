@@ -76,7 +76,7 @@ pub fn get_or_create_token() -> String {
 }
 
 /// Generate a fresh token, persist it to the store, and return it. This is the
-/// only path that intentionally changes the token (the Integrations pane's
+/// only path that intentionally changes the token (the Settings window's
 /// "rotate" action).
 pub fn rotate() -> String {
     let token = generate_token();

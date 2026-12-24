@@ -1,25 +1,21 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
-  import { configStore } from '../stores/config.svelte';
   import { toast } from 'svelte-sonner';
+  import { superForm, defaults } from 'sveltekit-superforms';
+  import { zod4 } from 'sveltekit-superforms/adapters';
+  import { SettingsGroup } from '@poodle64/ui/settings-window';
+  import { SettingsRow } from '@poodle64/ui/settings-row';
   import { Button } from '@poodle64/ui/button';
-  import * as Select from '@poodle64/ui/select';
   import * as Dialog from '@poodle64/ui/dialog';
-  import { Alert, AlertDescription } from '@poodle64/ui/alert';
   import * as Form from '@poodle64/ui/form';
-  import { Select as SelectPrimitive } from 'bits-ui';
   import { Input } from '@poodle64/ui/input';
   import { Textarea } from '@poodle64/ui/textarea';
   import { Switch } from '@poodle64/ui/switch';
-  import { Badge } from '@poodle64/ui/badge';
-  import { Label } from '@poodle64/ui/label';
-  import { LoadingState } from '#lib/components/common/index.js';
-  import AlertCircle from '@lucide/svelte/icons/alert-circle';
   import Eye from '@lucide/svelte/icons/eye';
   import EyeOff from '@lucide/svelte/icons/eye-off';
-  import { superForm, defaults } from 'sveltekit-superforms';
-  import { zod4 } from 'sveltekit-superforms/adapters';
+  import { configStore } from '../stores/config.svelte';
+  import CompactSelect from '../windows/settings/CompactSelect.svelte';
   import { promptSchema } from '#lib/schemas/prompt.js';
 
   interface PromptTemplate {
@@ -29,24 +25,19 @@
     isBuiltin: boolean;
   }
 
-  // Ollama state
-  let ollamaAvailable = $state(false);
-  let ollamaModels = $state<string[]>([]);
-  let isCheckingOllama = $state(false);
-  let isLoadingModels = $state(false);
+  const BACKENDS = [
+    { value: 'ollama', label: 'Ollama' },
+    { value: 'openai_compat', label: 'OpenAI-compatible' },
+  ];
 
-  // OpenAI-compat state
-  let openaiCompatAvailable = $state(false);
-  let openaiCompatModels = $state<string[]>([]);
-  let isCheckingOpenaiCompat = $state(false);
-  let isLoadingOpenaiCompatModels = $state(false);
+  let available = $state(false);
+  let models = $state<string[]>([]);
+  let isChecking = $state(false);
   let showApiKey = $state(false);
-
-  // Shared state
+  let showServer = $state(false);
+  let showPrompts = $state(false);
   let prompts = $state<PromptTemplate[]>([]);
-  let isLoadingPrompts = $state(false);
   let error = $state<string | null>(null);
-
   let isEditing = $state(false);
   let editingPrompt = $state<PromptTemplate | null>(null);
 
@@ -75,167 +66,106 @@
 
   const { form: formData, enhance, reset } = promptForm;
 
-  /** Active backend derived from config */
-  let activeBackend = $derived(configStore.config.enhancement.backend);
+  const enhancement = $derived(configStore.config.enhancement);
+  const openai = $derived(enhancement.backend === 'openai_compat');
+  const selectedPrompt = $derived(prompts.find((p) => p.id === enhancement.promptId));
+  const modelOptions = $derived(
+    models.length === 0
+      ? [{ value: enhancement.model, label: enhancement.model }]
+      : [...new Set([...models, ...(openai ? [enhancement.model] : [])])].map((m) => ({
+          value: m,
+          label: m,
+        }))
+  );
+  const status = $derived.by(() => {
+    if (isChecking) return 'Checking…';
+    if (available) return '● Connected';
+    if (error) return error;
+    return openai ? 'Not connected. Is your server running?' : 'Not connected. Is Ollama running?';
+  });
 
-  async function checkOllama(): Promise<void> {
-    isCheckingOllama = true;
+  async function checkConnection(): Promise<void> {
+    const kind = openai ? 'openai_compat' : 'ollama';
+    isChecking = true;
     error = null;
+    models = [];
     try {
-      ollamaAvailable = await invoke<boolean>('check_ollama_available');
-      if (ollamaAvailable) {
-        await loadModels();
+      available = await invoke<boolean>(`check_${kind}_available`);
+      if (available) {
+        models = await invoke<string[]>(`list_${kind}_models`).catch(() => []);
       }
     } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to check Ollama connection';
-      ollamaAvailable = false;
+      error = e instanceof Error ? e.message : String(e);
+      available = false;
     } finally {
-      isCheckingOllama = false;
-    }
-  }
-
-  async function loadModels(): Promise<void> {
-    isLoadingModels = true;
-    try {
-      ollamaModels = await invoke<string[]>('list_ollama_models');
-    } catch (e) {
-      console.error('Failed to load Ollama models:', e);
-      ollamaModels = [];
-    } finally {
-      isLoadingModels = false;
-    }
-  }
-
-  async function checkOpenaiCompat(): Promise<void> {
-    isCheckingOpenaiCompat = true;
-    error = null;
-    try {
-      openaiCompatAvailable = await invoke<boolean>('check_openai_compat_available');
-      if (openaiCompatAvailable) {
-        await loadOpenaiCompatModels();
-      }
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to check OpenAI-compatible connection';
-      openaiCompatAvailable = false;
-    } finally {
-      isCheckingOpenaiCompat = false;
-    }
-  }
-
-  async function loadOpenaiCompatModels(): Promise<void> {
-    isLoadingOpenaiCompatModels = true;
-    try {
-      openaiCompatModels = await invoke<string[]>('list_openai_compat_models');
-    } catch (e) {
-      console.error('Failed to load OpenAI-compat models:', e);
-      openaiCompatModels = [];
-    } finally {
-      isLoadingOpenaiCompatModels = false;
+      isChecking = false;
     }
   }
 
   async function loadPrompts(): Promise<void> {
-    isLoadingPrompts = true;
     try {
       prompts = await invoke<PromptTemplate[]>('get_all_prompts');
     } catch (e) {
       console.error('Failed to load prompts:', e);
       prompts = [];
-    } finally {
-      isLoadingPrompts = false;
     }
   }
 
   async function saveSettings(): Promise<void> {
-    try {
-      await configStore.save();
-      toast.success('Settings saved');
-    } catch (e) {
-      console.error('Failed to save settings:', e);
-      toast.error('Failed to save settings');
-    }
+    if (!(await configStore.save())) toast.error('Failed to save settings');
   }
 
-  async function handleEnabledChange(checked: boolean): Promise<void> {
-    configStore.updateEnhancement('enabled', checked);
+  async function setEnabled(on: boolean): Promise<void> {
+    configStore.updateEnhancement('enabled', on);
     await saveSettings();
     invoke('refresh_tray_menu').catch(() => {});
+    if (on) await checkConnection();
   }
 
-  async function handleBackendChange(value: string | undefined): Promise<void> {
-    if (value === undefined) return;
+  async function setBackend(value: string): Promise<void> {
     configStore.updateEnhancement('backend', value);
-    error = null;
     await saveSettings();
-    if (value === 'openai_compat') {
-      await checkOpenaiCompat();
-    } else {
-      await checkOllama();
-    }
+    await checkConnection();
   }
 
-  async function handleModelChange(value: string | undefined): Promise<void> {
-    if (value === undefined) return;
+  async function setModel(value: string): Promise<void> {
     configStore.updateEnhancement('model', value);
     await saveSettings();
   }
 
-  async function handlePromptChange(value: string | undefined): Promise<void> {
-    if (value === undefined) return;
+  async function setPrompt(value: string): Promise<void> {
     configStore.updateEnhancement('promptId', value);
     await saveSettings();
     invoke('refresh_tray_menu').catch(() => {});
   }
 
-  function handleUrlInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    configStore.updateEnhancement('ollamaUrl', input.value);
-  }
-
-  async function handleUrlBlur(): Promise<void> {
+  async function saveUrl(): Promise<void> {
     await saveSettings();
-    await checkOllama();
+    await checkConnection();
   }
 
-  function handleOpenaiCompatUrlInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    configStore.updateEnhancement('openaiCompatUrl', input.value);
-  }
-
-  async function handleOpenaiCompatUrlBlur(): Promise<void> {
-    await saveSettings();
-    await checkOpenaiCompat();
-  }
-
-  // Tracks whether the user actually edited the API-key field this session, so a
-  // no-op blur (e.g. focusing and leaving the field untouched, or a blur before
-  // the key has loaded) never persists an empty value and wipes a stored key.
+  // Only an edit persists the key, so leaving an untouched field never wipes it.
   let apiKeyDirty = $state(false);
 
   function handleApiKeyInput(event: Event): void {
-    // Keep local in-memory state in sync so the field reflects what the user typed,
-    // but do NOT route through updateEnhancement + generic save (that path sends
-    // api_key: null for an empty field, which the backend's preservation guard now
-    // blocks from clearing a stored key). Persistence happens in handleApiKeyBlur.
-    const input = event.target as HTMLInputElement;
     apiKeyDirty = true;
-    configStore.updateEnhancement('apiKey', input.value || null);
+    configStore.updateEnhancement('apiKey', (event.target as HTMLInputElement).value || null);
   }
 
   async function handleApiKeyBlur(): Promise<void> {
-    // Only persist when the user actually edited the field. The dedicated command
-    // sets/clears unconditionally (bypassing the backend preservation guard so an
-    // intentional clear works), so we must not call it on an untouched blur.
     if (!apiKeyDirty) return;
     apiKeyDirty = false;
+    // The dedicated command: the generic save never sends the key.
     if (!(await configStore.setEnhancementApiKey(configStore.config.enhancement.apiKey))) {
       toast.error('Failed to save API key', { description: configStore.error ?? undefined });
     }
   }
 
-  function handleOpenaiCompatModelInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    configStore.updateEnhancement('model', input.value);
+  /** Closing unmounts the focused field, and no engine promises a blur for that. */
+  async function closeServer(open: boolean): Promise<void> {
+    if (open) return;
+    await handleApiKeyBlur();
+    await saveSettings();
   }
 
   function startNewPrompt(): void {
@@ -248,13 +178,9 @@
   }
 
   function startEditPrompt(prompt: PromptTemplate): void {
-    if (prompt.isBuiltin) return;
     isEditing = true;
     editingPrompt = prompt;
-    reset({
-      data: { name: prompt.name, template: prompt.template },
-      keepMessage: false,
-    });
+    reset({ data: { name: prompt.name, template: prompt.template }, keepMessage: false });
   }
 
   function cancelEdit(): void {
@@ -284,477 +210,253 @@
     }
   }
 
-  function getSelectedPrompt(): PromptTemplate | undefined {
-    return prompts.find((p) => p.id === configStore.enhancement.promptId);
-  }
-
-  async function openPromptGuide(): Promise<void> {
-    try {
-      await invoke('show_window', { label: 'prompt-guide' });
-    } catch (e) {
-      console.error('Failed to open prompt guide:', e);
-    }
-  }
-
-  /** Derive model select value — falls back to empty string so Select shows placeholder */
-  let modelSelectValue = $derived(configStore.config.enhancement.model ?? '');
-  let promptSelectValue = $derived(configStore.config.enhancement.promptId ?? '');
-  let backendSelectValue = $derived(configStore.config.enhancement.backend ?? 'ollama');
-
-  onMount(async () => {
-    await configStore.load();
-    await loadPrompts();
-    if (configStore.config.enhancement.backend === 'openai_compat') {
-      await checkOpenaiCompat();
-    } else {
-      await checkOllama();
-    }
+  onMount(() => {
+    void loadPrompts();
+    if (configStore.config.enhancement.enabled) void checkConnection();
   });
 </script>
 
-<div class="flex flex-col gap-6">
-  {#if configStore.isLoading}
-    <LoadingState message="Loading settings..." />
-  {:else}
-    <!-- Enable toggle -->
-    <div class="flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3">
-      <div class="flex flex-col gap-0.5">
-        <Label class="text-sm font-medium">Enable AI enhancement</Label>
-        <p class="text-xs text-muted-foreground">
-          Use a local AI model to enhance transcriptions with grammar correction, formatting, and
-          more
-        </p>
-      </div>
-      <Switch
-        checked={configStore.config.enhancement.enabled}
-        onCheckedChange={handleEnabledChange}
+<SettingsGroup title="AI rewrite">
+  <SettingsRow
+    label="Rewrite with local AI"
+    description="Polish grammar or format text after transcription"
+    controlId="ai-enabled"
+  >
+    <Switch id="ai-enabled" checked={enhancement.enabled} onCheckedChange={setEnabled} />
+  </SettingsRow>
+  {#if enhancement.enabled}
+    <SettingsRow label="Provider & model" description={status}>
+      <CompactSelect
+        label="Provider"
+        value={enhancement.backend}
+        options={BACKENDS}
+        onchange={setBackend}
       />
+      <CompactSelect
+        label="Model"
+        value={enhancement.model}
+        options={modelOptions}
+        onchange={setModel}
+        disabled={isChecking || models.length === 0}
+        class="w-32"
+      />
+      <Button variant="outline" size="sm" onclick={() => (showServer = true)}>Server…</Button>
+    </SettingsRow>
+    <SettingsRow label="Prompt style">
+      <CompactSelect
+        label="Prompt style"
+        value={enhancement.promptId}
+        options={prompts.map((p) => ({
+          value: p.id,
+          label: `${p.name}${p.isBuiltin ? '' : ' (Custom)'}`,
+        }))}
+        onchange={setPrompt}
+        class="w-44"
+      />
+      <Button variant="outline" size="sm" onclick={() => (showPrompts = true)}>Edit prompts…</Button>
+    </SettingsRow>
+  {/if}
+</SettingsGroup>
+
+<Dialog.Root bind:open={showServer} onOpenChange={closeServer}>
+  <Dialog.Content class="max-h-[85vh] max-w-md overflow-y-auto">
+    <Dialog.Header>
+      <Dialog.Title>{openai ? 'OpenAI-compatible server' : 'Ollama server'}</Dialog.Title>
+      <Dialog.Description>
+        {openai
+          ? 'Text goes wherever this URL points, local or remote.'
+          : 'Ollama runs on this computer.'}
+      </Dialog.Description>
+    </Dialog.Header>
+
+    <label class="flex flex-col gap-1 text-xs font-medium">
+      Server URL
+      {#if openai}
+        <Input
+          type="url"
+          class="h-7 font-mono text-xs"
+          value={enhancement.openaiCompatUrl}
+          oninput={(e) =>
+            configStore.updateEnhancement('openaiCompatUrl', e.currentTarget.value)}
+          onblur={saveUrl}
+          placeholder="http://localhost:1234"
+        />
+      {:else}
+        <Input
+          type="url"
+          class="h-7 font-mono text-xs"
+          value={enhancement.ollamaUrl}
+          oninput={(e) => configStore.updateEnhancement('ollamaUrl', e.currentTarget.value)}
+          onblur={saveUrl}
+          placeholder="http://localhost:11434"
+        />
+      {/if}
+    </label>
+    <div class="flex items-center gap-2">
+      <Button variant="outline" size="sm" onclick={checkConnection} disabled={isChecking}>
+        {isChecking ? 'Testing…' : 'Test connection'}
+      </Button>
+      <span class="text-muted-foreground text-xs" role="status">{status}</span>
     </div>
 
-    <!-- Provider selector -->
-    <div class="flex flex-col gap-3">
-      <h3 class="text-sm font-semibold text-foreground">Provider</h3>
-
-      <div class="flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3">
-        <div class="flex flex-col gap-0.5">
-          <Label class="text-sm font-medium">Backend</Label>
-          <p class="text-xs text-muted-foreground">
-            Ollama runs on this Mac. An OpenAI-compatible server goes wherever its URL points,
-            local or remote.
-          </p>
-        </div>
-        <Select.Root
-          type="single"
-          value={backendSelectValue}
-          onValueChange={handleBackendChange}
-          items={[
-            { value: 'ollama', label: 'Ollama' },
-            { value: 'openai_compat', label: 'OpenAI-compatible (LM Studio, llama.cpp, vLLM…)' },
-          ]}
-        >
-          <Select.Trigger class="w-64">
-            <SelectPrimitive.Value placeholder="Select backend…" />
-          </Select.Trigger>
-          <Select.Content>
-            <Select.Item value="ollama" label="Ollama">Ollama</Select.Item>
-            <Select.Item value="openai_compat" label="OpenAI-compatible (LM Studio, llama.cpp, vLLM…)"
-              >OpenAI-compatible (LM Studio, llama.cpp, vLLM…)</Select.Item
-            >
-          </Select.Content>
-        </Select.Root>
-      </div>
-    </div>
-
-    {#if activeBackend === 'openai_compat'}
-      <!-- OpenAI-compatible server settings -->
-      <div class="flex flex-col gap-3">
-        <h3 class="text-sm font-semibold text-foreground">OpenAI-Compatible Server</h3>
-
-        <!-- Server URL -->
-        <div class="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3">
-          <div class="flex flex-col gap-1">
-            <Label class="text-sm font-medium">Server URL</Label>
-            <p class="text-xs text-muted-foreground">
-              Base URL of your local OpenAI-compatible server (e.g. LM Studio, llama.cpp, vLLM)
-            </p>
-          </div>
-          <div class="flex gap-2">
-            <Input
-              type="url"
-              class="flex-1 font-mono text-sm"
-              value={configStore.config.enhancement.openaiCompatUrl}
-              oninput={handleOpenaiCompatUrlInput}
-              onblur={handleOpenaiCompatUrlBlur}
-              placeholder="http://localhost:1234"
-            />
-            <Button
-              variant="outline"
-              onclick={checkOpenaiCompat}
-              disabled={isCheckingOpenaiCompat}
-            >
-              {isCheckingOpenaiCompat ? 'Testing...' : 'Test Connection'}
-            </Button>
-          </div>
-          <div class="flex items-center gap-2">
-            {#if isCheckingOpenaiCompat}
-              <Badge variant="secondary">Checking…</Badge>
-            {:else if openaiCompatAvailable}
-              <Badge
-                class="border-green-500/20 bg-green-500/10 text-green-600 dark:text-green-400"
-                variant="outline"
-              >
-                Connected
-              </Badge>
-            {:else}
-              <Badge variant="destructive">Not connected — is your server running?</Badge>
-            {/if}
-          </div>
-        </div>
-
-        <!-- API key -->
-        <div class="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3">
-          <div class="flex flex-col gap-1">
-            <Label class="text-sm font-medium">API Key</Label>
-            <p class="text-xs text-muted-foreground">
-              Optional. Leave blank if your server does not require authentication.
-            </p>
-          </div>
-          <div class="flex gap-2">
-            <Input
-              type={showApiKey ? 'text' : 'password'}
-              class="flex-1 font-mono text-sm"
-              value={configStore.config.enhancement.apiKey ?? ''}
-              oninput={handleApiKeyInput}
-              onblur={handleApiKeyBlur}
-              placeholder="(none)"
-              autocomplete="off"
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              onclick={() => (showApiKey = !showApiKey)}
-              aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-            >
-              {#if showApiKey}
-                <EyeOff class="size-4" />
-              {:else}
-                <Eye class="size-4" />
-              {/if}
-            </Button>
-          </div>
-        </div>
-
-        {#if error}
-          <Alert variant="destructive">
-            <AlertCircle class="size-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        {/if}
-
-        <!-- Model (text input + chip picker) -->
-        <div class="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3">
-          <div class="flex flex-col gap-1">
-            <Label class="text-sm font-medium">Model</Label>
-            <p class="text-xs text-muted-foreground">
-              The model name your server should use. Type it directly or pick from the list if the
-              server exposes one.
-            </p>
-          </div>
+    {#if openai}
+      <div class="flex flex-col gap-1">
+        <label class="text-xs font-medium" for="ai-api-key">API key (optional)</label>
+        <div class="flex gap-2">
           <Input
-            type="text"
-            class="font-mono text-sm"
-            value={configStore.config.enhancement.model}
-            oninput={handleOpenaiCompatModelInput}
-            onblur={saveSettings}
-            placeholder="e.g. mistral, llama3, phi3"
+            id="ai-api-key"
+            type={showApiKey ? 'text' : 'password'}
+            class="h-7 flex-1 font-mono text-xs"
+            value={enhancement.apiKey ?? ''}
+            oninput={handleApiKeyInput}
+            onblur={handleApiKeyBlur}
+            placeholder="(none)"
+            autocomplete="off"
           />
-          {#if isLoadingOpenaiCompatModels}
-            <p class="text-xs text-muted-foreground">Loading models from server…</p>
-          {:else if openaiCompatAvailable && openaiCompatModels.length > 0}
-            <div class="flex flex-col gap-1.5">
-              <p class="text-xs text-muted-foreground">Available on server:</p>
-              <div class="flex flex-wrap gap-1.5">
-                {#each openaiCompatModels as model}
-                  <button
-                    class="rounded border px-2 py-0.5 text-xs transition-colors
-                      {configStore.config.enhancement.model === model
-                      ? 'border-primary/40 bg-primary/10 text-primary'
-                      : 'border-border bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'}"
-                    onclick={() => {
-                      configStore.updateEnhancement('model', model);
-                      saveSettings();
-                    }}
-                  >
-                    {model}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          {/if}
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onclick={() => (showApiKey = !showApiKey)}
+            aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+          >
+            {#if showApiKey}<EyeOff />{:else}<Eye />{/if}
+          </Button>
         </div>
       </div>
-    {:else}
-      <!-- Ollama connection -->
-      <div class="flex flex-col gap-3">
-        <h3 class="text-sm font-semibold text-foreground">Ollama Connection</h3>
-
-        <div class="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3">
-          <div class="flex flex-col gap-1">
-            <Label class="text-sm font-medium">Server URL</Label>
-            <p class="text-xs text-muted-foreground">The URL of your local Ollama server</p>
-          </div>
-          <div class="flex gap-2">
-            <Input
-              type="url"
-              class="flex-1 font-mono text-sm"
-              value={configStore.config.enhancement.ollamaUrl}
-              oninput={handleUrlInput}
-              onblur={handleUrlBlur}
-              placeholder="http://localhost:11434"
-            />
-            <Button variant="outline" onclick={checkOllama} disabled={isCheckingOllama}>
-              {isCheckingOllama ? 'Testing...' : 'Test Connection'}
-            </Button>
-          </div>
-          <div class="flex items-center gap-2">
-            {#if isCheckingOllama}
-              <Badge variant="secondary">Checking…</Badge>
-            {:else if ollamaAvailable}
-              <Badge
-                class="border-green-500/20 bg-green-500/10 text-green-600 dark:text-green-400"
-                variant="outline"
-              >
-                Connected
-              </Badge>
-            {:else}
-              <Badge variant="destructive">Not connected — is Ollama running?</Badge>
-            {/if}
-          </div>
-        </div>
-
-        {#if error}
-          <Alert variant="destructive">
-            <AlertCircle class="size-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        {/if}
-
-        <!-- Model selector -->
-        <div class="flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3">
-          <div class="flex flex-col gap-0.5">
-            <Label class="text-sm font-medium">Model</Label>
-            <p class="text-xs text-muted-foreground">The Ollama model used for text enhancement</p>
-          </div>
-          <Select.Root
-            type="single"
-            value={modelSelectValue}
-            onValueChange={handleModelChange}
-            disabled={!ollamaAvailable || isLoadingModels}
-            items={ollamaModels.length === 0
-              ? [
-                  {
-                    value: configStore.config.enhancement.model,
-                    label: `${configStore.config.enhancement.model} (not available)`,
-                  },
-                ]
-              : ollamaModels.map((m) => ({ value: m, label: m }))}
-          >
-            <Select.Trigger class="w-48">
-              <SelectPrimitive.Value
-                placeholder={isLoadingModels
-                  ? 'Loading models…'
-                  : ollamaModels.length === 0
-                    ? configStore.config.enhancement.model
-                    : 'Select model…'}
-              />
-            </Select.Trigger>
-            <Select.Content>
-              {#if !isLoadingModels && ollamaModels.length === 0}
-                <Select.Item
-                  value={configStore.config.enhancement.model}
-                  label="{configStore.config.enhancement.model} (not available)"
-                >
-                  {configStore.config.enhancement.model} (not available)
-                </Select.Item>
-              {:else}
-                {#each ollamaModels as model}
-                  <Select.Item value={model} label={model}>{model}</Select.Item>
-                {/each}
-              {/if}
-            </Select.Content>
-          </Select.Root>
-        </div>
-
-        {#if !ollamaAvailable}
-          <p class="text-xs text-muted-foreground">
-            Connect to Ollama to see available models. You can download models using
-            <code class="rounded bg-muted px-1 py-0.5 font-mono text-xs"
-              >ollama pull &lt;model&gt;</code
+      <label class="flex flex-col gap-1 text-xs font-medium">
+        Model
+        <Input
+          class="h-7 font-mono text-xs"
+          value={enhancement.model}
+          oninput={(e) => configStore.updateEnhancement('model', e.currentTarget.value)}
+          onblur={saveSettings}
+          placeholder="e.g. mistral, llama3, phi3"
+        />
+      </label>
+      {#if models.length > 0}
+        <div class="flex flex-wrap gap-1.5" aria-label="Models on the server">
+          {#each models as model (model)}
+            <Button
+              variant={enhancement.model === model ? 'secondary' : 'outline'}
+              size="xs"
+              onclick={() => setModel(model)}>{model}</Button
             >
-            in your terminal.
-          </p>
-        {/if}
+          {/each}
+        </div>
+      {/if}
+    {:else if !available}
+      <p class="text-muted-foreground text-xs">
+        Download models with
+        <code class="bg-muted rounded px-1 py-0.5 font-mono">ollama pull &lt;model&gt;</code>
+        in a terminal.
+      </p>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root
+  bind:open={showPrompts}
+  onOpenChange={(open) => {
+    if (!open) cancelEdit();
+  }}
+>
+  <Dialog.Content class="max-h-[85vh] max-w-lg overflow-y-auto">
+    <Dialog.Header>
+      <Dialog.Title
+        >{isEditing ? (editingPrompt ? 'Edit prompt' : 'New prompt') : 'Prompts'}</Dialog.Title
+      >
+      <Dialog.Description>
+        <code class="bg-muted rounded px-1 py-0.5 font-mono text-xs">{'{text}'}</code> stands for the
+        transcription.
+      </Dialog.Description>
+    </Dialog.Header>
+
+    {#if isEditing}
+      <form method="POST" use:enhance class="flex flex-col gap-3">
+        <Form.Field form={promptForm} name="name">
+          {#snippet children({ constraints })}
+            <Form.Control>
+              {#snippet children({ props })}
+                <Form.Label>Name</Form.Label>
+                <Input
+                  {...props}
+                  {...constraints}
+                  type="text"
+                  class="h-7 text-xs"
+                  bind:value={$formData.name}
+                  placeholder="My prompt"
+                />
+              {/snippet}
+            </Form.Control>
+            <Form.FieldErrors />
+          {/snippet}
+        </Form.Field>
+        <Form.Field form={promptForm} name="template">
+          {#snippet children({ constraints })}
+            <Form.Control>
+              {#snippet children({ props })}
+                <Form.Label>Template</Form.Label>
+                <Textarea
+                  {...props}
+                  {...constraints}
+                  bind:value={$formData.template}
+                  rows={5}
+                  class="resize-y font-mono text-xs"
+                />
+              {/snippet}
+            </Form.Control>
+            <Form.FieldErrors />
+          {/snippet}
+        </Form.Field>
+        <Dialog.Footer>
+          <Button type="button" variant="outline" size="sm" onclick={cancelEdit}>Cancel</Button>
+          <Button type="submit" size="sm">{editingPrompt ? 'Update' : 'Create'} prompt</Button>
+        </Dialog.Footer>
+      </form>
+    {:else}
+      <ul class="m-0 flex max-h-48 list-none flex-col overflow-y-auto p-0">
+        {#each prompts as prompt (prompt.id)}
+          <li class="border-border/60 flex min-h-8 items-center gap-1 border-b last:border-b-0">
+            <span class="flex-1 text-xs font-medium">
+              {prompt.name}
+              {#if prompt.id === enhancement.promptId}
+                <span class="text-muted-foreground font-normal">· in use</span>
+              {/if}
+            </span>
+            {#if !prompt.isBuiltin}
+              <Button variant="ghost" size="sm" onclick={() => startEditPrompt(prompt)}>Edit</Button>
+              <Button variant="ghost" size="sm" onclick={() => deletePrompt(prompt.id)}>
+                Delete
+              </Button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if selectedPrompt}
+        <pre
+          class="bg-muted text-muted-foreground max-h-28 overflow-y-auto rounded px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap">{selectedPrompt.template}</pre>
+      {/if}
+      <div>
+        <Button variant="outline" size="sm" onclick={startNewPrompt}>+ New prompt</Button>
       </div>
     {/if}
 
-    <!-- Prompt templates -->
-    <div class="flex flex-col gap-3">
-      <h3 class="text-sm font-semibold text-foreground">Prompt Templates</h3>
-
-      <!-- Active prompt -->
-      <div class="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3">
-        <div class="flex items-center justify-between gap-4">
-          <div class="flex flex-col gap-0.5">
-            <Label class="text-sm font-medium">Active Prompt</Label>
-            <p class="text-xs text-muted-foreground">
-              The prompt template used to enhance transcriptions
-            </p>
-          </div>
-          <Select.Root
-            type="single"
-            value={promptSelectValue}
-            onValueChange={handlePromptChange}
-            disabled={isLoadingPrompts}
-            items={prompts.map((p) => ({
-              value: p.id,
-              label: `${p.name}${p.isBuiltin ? '' : ' (Custom)'}`,
-            }))}
-          >
-            <Select.Trigger class="w-48">
-              <SelectPrimitive.Value
-                placeholder={isLoadingPrompts ? 'Loading…' : 'Select prompt…'}
-              />
-            </Select.Trigger>
-            <Select.Content>
-              {#each prompts as prompt}
-                <Select.Item
-                  value={prompt.id}
-                  label="{prompt.name}{prompt.isBuiltin ? '' : ' (Custom)'}"
-                >
-                  {prompt.name}{prompt.isBuiltin ? '' : ' (Custom)'}
-                </Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-        {#if getSelectedPrompt()}
-          <pre
-            class="whitespace-pre-wrap break-words rounded bg-muted/50 px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground">{getSelectedPrompt()
-              ?.template}</pre>
-        {/if}
-      </div>
-
-      <!-- Custom prompts -->
-      <div class="flex flex-col gap-3">
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-medium text-foreground">Custom Prompts</span>
-          <Button variant="outline" size="sm" onclick={startNewPrompt}>+ Add Prompt</Button>
-        </div>
-
-        <p class="text-xs text-muted-foreground">
-          Create your own prompt templates for specific use cases.
-          <Button variant="link" class="h-auto p-0 text-xs" onclick={openPromptGuide}>
-            View Prompt Writing Guide
-          </Button>
-          for tips on writing effective prompts.
+    <details class="text-xs">
+      <summary class="cursor-pointer font-medium">Writing a good prompt</summary>
+      <div class="text-muted-foreground mt-2 flex flex-col gap-2">
+        <p class="m-0">
+          The transcription replaces {'{text}'}, and what the model answers is what gets pasted.
         </p>
-
-        <!-- Prompt editor dialog -->
-        <Dialog.Root
-          bind:open={isEditing}
-          onOpenChange={(open) => {
-            if (!open) cancelEdit();
-          }}
-        >
-          <Dialog.Content class="max-w-lg">
-            <Dialog.Header>
-              <Dialog.Title>{editingPrompt ? 'Edit Prompt' : 'New Prompt'}</Dialog.Title>
-              <Dialog.Description>
-                Define a custom prompt template. Use <code
-                  class="rounded bg-muted px-1 py-0.5 font-mono text-xs">{'{text}'}</code
-                > as the transcription placeholder.
-              </Dialog.Description>
-            </Dialog.Header>
-
-            <form method="POST" use:enhance class="flex flex-col gap-4 py-2">
-              <Form.Field form={promptForm} name="name">
-                {#snippet children({ constraints })}
-                  <Form.Control>
-                    {#snippet children({ props })}
-                      <Form.Label>Name</Form.Label>
-                      <Input
-                        {...props}
-                        {...constraints}
-                        type="text"
-                        bind:value={$formData.name}
-                        placeholder="My Custom Prompt"
-                      />
-                    {/snippet}
-                  </Form.Control>
-                  <Form.FieldErrors />
-                {/snippet}
-              </Form.Field>
-
-              <Form.Field form={promptForm} name="template">
-                {#snippet children({ constraints })}
-                  <Form.Control>
-                    {#snippet children({ props })}
-                      <Form.Label>
-                        Template
-                        <span class="ml-1 text-xs font-normal text-muted-foreground">
-                          (use {'{text}'} as placeholder)
-                        </span>
-                      </Form.Label>
-                      <Textarea
-                        {...props}
-                        {...constraints}
-                        bind:value={$formData.template}
-                        rows={5}
-                        class="resize-y font-mono text-sm"
-                        placeholder="Enhance this text: {'{text}'}"
-                      />
-                    {/snippet}
-                  </Form.Control>
-                  <Form.FieldErrors />
-                {/snippet}
-              </Form.Field>
-
-              <Dialog.Footer>
-                <Button type="button" variant="outline" onclick={cancelEdit}>Cancel</Button>
-                <Button type="submit">
-                  {editingPrompt ? 'Update' : 'Create'} Prompt
-                </Button>
-              </Dialog.Footer>
-            </form>
-          </Dialog.Content>
-        </Dialog.Root>
-
-        <!-- Custom prompts list -->
-        <div class="flex flex-col gap-2">
-          {#each prompts.filter((p) => !p.isBuiltin) as prompt}
-            <div class="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2.5">
-              <span class="text-sm font-medium">{prompt.name}</span>
-              <div class="flex gap-1.5">
-                <Button variant="ghost" size="sm" onclick={() => startEditPrompt(prompt)}>
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onclick={() => deletePrompt(prompt.id)}
-                >
-                  Delete
-                </Button>
-              </div>
-            </div>
-          {:else}
-            <p class="py-4 text-center text-sm text-muted-foreground">
-              No custom prompts yet. Click "Add Prompt" to create one.
-            </p>
-          {/each}
-        </div>
+        <ul class="m-0 list-disc pl-4">
+          <li>Name one task: "fix grammar", not "make this better".</li>
+          <li>Say what must not change: meaning, length, tone.</li>
+          <li>End by asking for the text alone, so no preamble is pasted.</li>
+        </ul>
+        {#each ['Fix grammar and punctuation. Keep the meaning and length. Only output the corrected text:\n\n{text}', 'Rewrite as a short, friendly email. Do not add facts. Only output the email:\n\n{text}', 'List the action items as bullet points. Only output the list:\n\n{text}'] as example (example)}
+          <pre
+            class="bg-muted m-0 rounded px-3 py-2 font-mono break-words whitespace-pre-wrap">{example}</pre>
+        {/each}
       </div>
-    </div>
-  {/if}
-</div>
+    </details>
+  </Dialog.Content>
+</Dialog.Root>

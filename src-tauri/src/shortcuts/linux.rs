@@ -17,7 +17,7 @@
 
 use tauri::{AppHandle, Runtime};
 
-use super::manager::{self, ShortcutInfo};
+use super::manager;
 
 /// Detected display server type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,9 +108,8 @@ pub fn init_global_shortcuts(app: &AppHandle) {
 ///
 /// On X11, binds the accelerator via Tauri's GlobalShortcut plugin. On Wayland,
 /// the actual binding is owned by the portal (set up at app start via
-/// [`init_global_shortcuts`]); here we only record the shortcut in the manager
-/// so listing and unregistration stay consistent, because the Tauri plugin
-/// cannot bind a global shortcut under Wayland.
+/// [`init_global_shortcuts`]); here we only record the shortcut in the manager,
+/// because the Tauri plugin cannot bind a global shortcut under Wayland.
 pub fn register<R: Runtime>(
     app: &AppHandle<R>,
     id: String,
@@ -121,7 +120,7 @@ pub fn register<R: Runtime>(
         DisplayServer::Wayland => {
             tracing::info!(
                 "Wayland session: shortcut '{}' is bound through the desktop portal, not the \
-                 Tauri plugin; recording it for listing only",
+                 Tauri plugin; recording it only",
                 id
             );
             manager::record_shortcut(id, accelerator, description);
@@ -132,11 +131,6 @@ pub fn register<R: Runtime>(
             manager::register(app, id, accelerator, description)
         }
     }
-}
-
-/// List all registered shortcuts on Linux
-pub fn list_registered() -> Vec<ShortcutInfo> {
-    manager::list_registered()
 }
 
 /// Unregister all shortcuts on Linux

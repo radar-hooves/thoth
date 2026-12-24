@@ -1,19 +1,16 @@
 //! System tray setup and event handling
 //!
-//! Provides a dynamic system tray with recording state awareness and quick actions:
-//! - Start/Stop Recording toggle
-//! - Copy Last Transcription
-//! - History window
-//! - Settings window
-//! - Quit
+//! Provides a dynamic system tray with recording state awareness and quick
+//! actions, and handles the events of this menu and the menu bar. "Settings…"
+//! and "Quit" are the desktop shell's own.
 
 use parking_lot::RwLock;
 use std::sync::OnceLock;
 use tauri::{
     AppHandle, Emitter, Manager,
     image::Image,
-    menu::{Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
-    tray::{TrayIconBuilder, TrayIconEvent},
+    menu::{IsMenuItem, Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
+    tray::TrayIconBuilder,
 };
 
 use crate::audio;
@@ -46,14 +43,17 @@ fn get_tray_state() -> &'static RwLock<TrayState> {
 }
 
 /// Menu item IDs
-mod menu_ids {
+pub(crate) mod menu_ids {
     pub const STATUS: &str = "status";
     pub const TOGGLE_RECORDING: &str = "toggle_recording";
     pub const COPY_LAST: &str = "copy_last";
     pub const TRANSCRIBE: &str = "transcribe";
     pub const HISTORY: &str = "history";
-    pub const SETTINGS: &str = "settings";
-    pub const QUIT: &str = "quit";
+    pub const STATISTICS: &str = "statistics";
+    pub const FIND: &str = "find";
+    pub const EXPORT: &str = "export";
+    pub const FINISH_SETUP: &str = "finish_setup";
+    pub const GITHUB: &str = "github";
     /// Prefix for audio device menu items (double-colon avoids ambiguity
     /// with cpal DeviceId format which contains single colons)
     pub const INPUT_SOURCE_PREFIX: &str = "audio_device::";
@@ -115,12 +115,6 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .menu(&menu)
         .tooltip(format!("Thoth - Voice Transcription\n{}", shortcut_hint))
         .show_menu_on_left_click(true)
-        .on_menu_event(move |app, event| {
-            handle_menu_event(app, &event.id().0);
-        })
-        .on_tray_icon_event(|_tray, event| {
-            handle_tray_event(event);
-        })
         .build(app)?;
 
     tracing::info!("System tray initialised");
@@ -150,28 +144,19 @@ fn build_tray_menu(
     shortcuts: Option<&config::ShortcutConfig>,
 ) -> Result<Menu<tauri::Wry>, Box<dyn std::error::Error>> {
     // Status item (non-interactive, coloured dot as visual indicator)
+    let gap = if is_recording { None } else { setup_gap() };
     let status_text = if is_recording {
         "🔴 Recording..."
     } else {
-        // Check for issues that would prevent recording
-        let permissions = platform::permissions();
-        let mic_ok = permissions.microphone;
-        let accessibility_ok = permissions.accessibility;
-        let model_downloaded = transcription::download::check_model_downloaded(None);
-
-        if !mic_ok {
-            "🟡 Microphone Permission Required"
-        } else if !accessibility_ok {
-            "🟡 Accessibility Permission Required"
-        } else if !model_downloaded {
-            "🟡 No Model Downloaded"
-        } else {
-            "🟢 Ready"
-        }
+        gap.unwrap_or("🟢 Ready")
     };
     let status = MenuItemBuilder::with_id(menu_ids::STATUS, status_text)
         .enabled(false)
         .build(app)?;
+
+    let finish_setup = gap
+        .map(|_| MenuItemBuilder::with_id(menu_ids::FINISH_SETUP, "Finish Setup…").build(app))
+        .transpose()?;
 
     let separator1 = PredefinedMenuItem::separator(app)?;
 
@@ -211,46 +196,44 @@ fn build_tray_menu(
     }
     let copy_last = copy_builder.build(app)?;
 
-    // Transcribe
-    let transcribe = MenuItemBuilder::with_id(menu_ids::TRANSCRIBE, "Transcribe...").build(app)?;
+    let transcribe =
+        MenuItemBuilder::with_id(menu_ids::TRANSCRIBE, "Transcribe File…").build(app)?;
+    let history = MenuItemBuilder::with_id(menu_ids::HISTORY, "History…").build(app)?;
 
-    // History
-    let history = MenuItemBuilder::with_id(menu_ids::HISTORY, "History...").build(app)?;
+    let mut own: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&status];
+    if let Some(item) = &finish_setup {
+        own.push(item);
+    }
+    own.extend([
+        &separator1 as &dyn IsMenuItem<tauri::Wry>,
+        &input_source_submenu,
+        &model_submenu,
+        &ai_submenu,
+        &separator_input,
+        &toggle_recording,
+        &separator2,
+        &copy_last,
+    ]);
 
-    // Settings
-    let settings = MenuItemBuilder::with_id(menu_ids::SETTINGS, "Settings...")
-        .accelerator("CmdOrCtrl+,")
-        .build(app)?;
-
-    let separator3 = PredefinedMenuItem::separator(app)?;
-
-    // Quit
-    let quit = MenuItemBuilder::with_id(menu_ids::QUIT, "Quit Thoth")
-        .accelerator("CmdOrCtrl+Q")
-        .build(app)?;
-
-    // Build menu
-    let menu = Menu::with_items(
+    Ok(desktop_shell::menus::tray(
         app,
-        &[
-            &status,
-            &separator1,
-            &input_source_submenu,
-            &model_submenu,
-            &ai_submenu,
-            &separator_input,
-            &toggle_recording,
-            &separator2,
-            &copy_last,
-            &transcribe,
-            &history,
-            &settings,
-            &separator3,
-            &quit,
-        ],
-    )?;
+        &own,
+        &[&transcribe, &history],
+    )?)
+}
 
-    Ok(menu)
+/// What still stops dictation, as the status line says it.
+pub(crate) fn setup_gap() -> Option<&'static str> {
+    let permissions = platform::permissions();
+    if !permissions.microphone {
+        Some("🟡 Microphone Permission Required")
+    } else if !permissions.accessibility {
+        Some("🟡 Accessibility Permission Required")
+    } else if !transcription::download::check_model_downloaded(None) {
+        Some("🟡 No Model Downloaded")
+    } else {
+        None
+    }
 }
 
 /// Tick prefix for the selected device in the submenu
@@ -657,14 +640,14 @@ pub(crate) fn rebuild_tray_menu(app: &AppHandle) {
 // =============================================================================
 
 /// What a menu item id asks for. Parsed apart from the handlers so every id the
-/// menu can emit is tested to reach one.
+/// menus can emit is tested to reach one.
 #[derive(Debug, PartialEq, Eq)]
 enum MenuAction {
     Shortcut(&'static str),
-    Transcribe,
-    History,
-    Settings,
-    Quit,
+    /// Show History and hand its page this command.
+    History(&'static str),
+    FinishSetup,
+    GitHub,
     ToggleEnhancement,
     SelectModel(String),
     SelectPrompt(String),
@@ -676,10 +659,13 @@ fn menu_action(id: &str) -> MenuAction {
     match id {
         menu_ids::TOGGLE_RECORDING => MenuAction::Shortcut(shortcut_ids::TOGGLE_RECORDING),
         menu_ids::COPY_LAST => MenuAction::Shortcut(shortcut_ids::COPY_LAST_TRANSCRIPTION),
-        menu_ids::TRANSCRIBE => MenuAction::Transcribe,
-        menu_ids::HISTORY => MenuAction::History,
-        menu_ids::SETTINGS => MenuAction::Settings,
-        menu_ids::QUIT => MenuAction::Quit,
+        menu_ids::TRANSCRIBE => MenuAction::History("transcribe"),
+        menu_ids::HISTORY => MenuAction::History("history"),
+        menu_ids::STATISTICS => MenuAction::History("statistics"),
+        menu_ids::FIND => MenuAction::History("find"),
+        menu_ids::EXPORT => MenuAction::History("export"),
+        menu_ids::FINISH_SETUP => MenuAction::FinishSetup,
+        menu_ids::GITHUB => MenuAction::GitHub,
         menu_ids::AI_ENHANCEMENT_TOGGLE => MenuAction::ToggleEnhancement,
         _ if id.starts_with(menu_ids::MODEL_PREFIX) => {
             MenuAction::SelectModel(id[menu_ids::MODEL_PREFIX.len()..].to_string())
@@ -695,33 +681,27 @@ fn menu_action(id: &str) -> MenuAction {
     }
 }
 
-/// Handle menu item clicks
-fn handle_menu_event(app: &AppHandle, id: &str) {
-    tracing::info!("Tray menu item clicked: {}", id);
-    match menu_action(id) {
+/// The one handler for the tray menu and the menu bar: tauri hands every
+/// listener every menu's events, the desktop shell's own included.
+pub(crate) fn handle_menu_event(app: &AppHandle, id: &str) {
+    let action = menu_action(id);
+    if action != MenuAction::Unknown {
+        tracing::info!("Menu item clicked: {}", id);
+    }
+    match action {
         MenuAction::Shortcut(shortcut_id) => run_shortcut(app, shortcut_id),
-        MenuAction::Transcribe => handle_open_transcribe(app),
-        MenuAction::History => handle_open_history(app),
-        MenuAction::Settings => handle_open_settings(app),
-        MenuAction::Quit => app.exit(0),
+        MenuAction::History(command) => crate::menus::show_history(app, command),
+        MenuAction::FinishSetup => desktop_shell::settings::open(app, Some("recording")),
+        MenuAction::GitHub => {
+            if let Err(e) = open::that_detached(env!("CARGO_PKG_REPOSITORY")) {
+                tracing::warn!("Failed to open the repository page: {}", e);
+            }
+        }
         MenuAction::ToggleEnhancement => handle_toggle_enhancement(app),
         MenuAction::SelectModel(model_id) => handle_select_model(app, model_id),
         MenuAction::SelectPrompt(prompt_id) => handle_select_prompt(app, prompt_id),
         MenuAction::SelectAudioDevice(device_id) => handle_select_audio_device(app, device_id),
-        MenuAction::Unknown => tracing::debug!("Unknown menu item: {}", id),
-    }
-}
-
-/// Handle tray icon events (click, double-click, etc.)
-fn handle_tray_event(event: TrayIconEvent) {
-    match event {
-        TrayIconEvent::Click { .. } => {
-            tracing::debug!("Tray icon clicked");
-        }
-        TrayIconEvent::DoubleClick { .. } => {
-            tracing::debug!("Tray icon double-clicked");
-        }
-        _ => {}
+        MenuAction::Unknown => {}
     }
 }
 
@@ -732,29 +712,6 @@ fn run_shortcut(app: &AppHandle, shortcut_id: &str) {
         shortcut_id,
         crate::shortcuts::manager::Edge::Press,
     );
-}
-
-/// Open the history window
-fn handle_open_history(app: &AppHandle) {
-    open_main_at(app, "history");
-}
-
-/// Open the transcribe pane
-fn handle_open_transcribe(app: &AppHandle) {
-    open_main_at(app, "transcribe");
-}
-
-/// Open the settings window
-fn handle_open_settings(app: &AppHandle) {
-    open_main_at(app, "overview");
-}
-
-/// Show the main window on one of its views.
-fn open_main_at(app: &AppHandle, view: &str) {
-    desktop_shell::window::show(app, "main");
-    if let Err(e) = app.emit("navigate", view) {
-        tracing::warn!("Failed to emit navigate event: {}", e);
-    }
 }
 
 /// Handle audio device selection from the tray submenu
@@ -852,13 +809,9 @@ fn handle_toggle_enhancement(app: &AppHandle) {
 
 /// Handle AI enhancement toggle from the global shortcut.
 ///
-/// Emits a distinct event with prompt name so the frontend can show a
-/// descriptive toast without a separate IPC call.
-///
-/// Tray rebuild happens via `rebuild_tray_menu_from_app` which is called by
-/// the `refresh_tray_menu` Tauri command on the concrete Wry handle. Here we
-/// emit `"tray-refresh-needed"` so the main window can invoke that command,
-/// keeping this function runtime-generic and the rebuild on the concrete path.
+/// Emits the prompt name with the new state so the History window can toast it,
+/// and `tray-rebuild-needed` so it calls `refresh_tray_menu`: this function is
+/// runtime-generic and the rebuild needs the concrete Wry handle.
 pub fn handle_toggle_enhancement_shortcut<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let cfg = match config::get_config() {
         Ok(c) => c,
@@ -897,16 +850,6 @@ pub fn handle_toggle_enhancement_shortcut<R: tauri::Runtime>(app: &tauri::AppHan
     // Notify frontend for the toast
     let _ = app.emit("enhancement-toggled-shortcut", payload);
 
-    // Trigger a tray rebuild. The Rust shortcut handler is generic over Runtime,
-    // but rebuild_tray_menu needs a concrete AppHandle<Wry>. We request the
-    // rebuild by emitting an internal event; the frontend's settings store
-    // calls `refresh_tray_menu` (a Tauri command) in response to the
-    // `enhancement-toggled` event, which runs on the concrete Wry handle.
-    // No additional event is needed here — the existing enhancement-toggled
-    // listener in settings.svelte.ts will trigger a config reload and any
-    // subscriber can call refresh_tray_menu if desired. The tray will at
-    // minimum self-update on the next menu open because macOS rebuilds the
-    // menu lazily. For an immediate update we emit a dedicated signal.
     let _ = app.emit("tray-rebuild-needed", ());
 }
 
@@ -935,14 +878,6 @@ fn handle_select_prompt(app: &AppHandle, prompt_id: String) {
 #[tauri::command]
 pub fn refresh_tray_menu(app: AppHandle) {
     rebuild_tray_menu(&app);
-}
-
-/// Tray state info for frontend
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrayStateInfo {
-    pub is_recording: bool,
-    pub has_last_transcription: bool,
 }
 
 /// A prompt name as a menu item: at most 40 characters, counted as characters,
@@ -991,17 +926,6 @@ mod tests {
     }
 
     #[test]
-    fn test_tray_state_info_serialisation() {
-        let info = TrayStateInfo {
-            is_recording: true,
-            has_last_transcription: true,
-        };
-        let json = serde_json::to_string(&info).unwrap();
-        assert!(json.contains("\"isRecording\":true"));
-        assert!(json.contains("\"hasLastTranscription\":true"));
-    }
-
-    #[test]
     fn every_menu_id_reaches_its_action() {
         use shortcut_ids::{COPY_LAST_TRANSCRIPTION, TOGGLE_RECORDING};
         assert_eq!(
@@ -1012,10 +936,21 @@ mod tests {
             menu_action(menu_ids::COPY_LAST),
             MenuAction::Shortcut(COPY_LAST_TRANSCRIPTION)
         );
-        assert_eq!(menu_action(menu_ids::TRANSCRIBE), MenuAction::Transcribe);
-        assert_eq!(menu_action(menu_ids::HISTORY), MenuAction::History);
-        assert_eq!(menu_action(menu_ids::SETTINGS), MenuAction::Settings);
-        assert_eq!(menu_action(menu_ids::QUIT), MenuAction::Quit);
+        for (id, command) in [
+            (menu_ids::TRANSCRIBE, "transcribe"),
+            (menu_ids::HISTORY, "history"),
+            (menu_ids::STATISTICS, "statistics"),
+            (menu_ids::FIND, "find"),
+            (menu_ids::EXPORT, "export"),
+        ] {
+            assert_eq!(menu_action(id), MenuAction::History(command));
+        }
+        assert_eq!(menu_action(menu_ids::FINISH_SETUP), MenuAction::FinishSetup);
+        assert_eq!(menu_action(menu_ids::GITHUB), MenuAction::GitHub);
+        // The desktop shell handles its own.
+        for id in ["desktop-shell.settings", "desktop-shell.quit"] {
+            assert_eq!(menu_action(id), MenuAction::Unknown);
+        }
         assert_eq!(
             menu_action(menu_ids::AI_ENHANCEMENT_TOGGLE),
             MenuAction::ToggleEnhancement

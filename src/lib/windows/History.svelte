@@ -1,76 +1,198 @@
 <script lang="ts">
   /**
-   * History window - standalone window wrapping the shared HistoryPane.
-   *
-   * Provides window chrome (title bar with drag region) around the
-   * reusable HistoryPane component.
+   * The History window. It lives for the whole run and hides instead of closing,
+   * so it re-reads whenever it is focused and whenever a dictation lands.
    */
-
+  import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import * as AlertDialog from '@poodle64/ui/alert-dialog';
+  import { Button } from '@poodle64/ui/button';
+  import * as DropdownMenu from '@poodle64/ui/dropdown-menu';
+  import { Segmented } from '@poodle64/ui/segmented';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import Upload from '@lucide/svelte/icons/upload';
+  import ExportDialog from '../components/ExportDialog.svelte';
   import HistoryPane from '../components/HistoryPane.svelte';
+  import InsightsPane from '../components/InsightsPane.svelte';
+  import WindowControls from '../components/WindowControls.svelte';
+  import { configStore } from '../stores/config.svelte';
+  import { historyStore } from '../stores/history.svelte';
+  import { pipelineStore } from '../stores/pipeline.svelte';
 
-  /** Handle window dragging from title bar */
-  function handleDragRegionMouseDown(event: MouseEvent): void {
-    if (event.buttons !== 1) return;
-    const target = event.target as HTMLElement;
-    const interactive = target.closest('button, input, a, [role="button"]');
-    if (!interactive) {
-      getCurrentWindow()
-        .startDragging()
-        .catch(() => {});
-    }
+  type Command = 'history' | 'statistics' | 'find' | 'transcribe' | 'export';
+
+  const isMac = /Mac/.test(navigator.userAgent);
+  const isLinux = /Linux/.test(navigator.userAgent);
+  const showWindowControls = $derived(isLinux && !configStore.general.windowDecorations);
+
+  let view = $state<'history' | 'statistics'>('history');
+  let pane = $state<HistoryPane>();
+  let importOpen = $state(false);
+  let dragging = $state(false);
+  let exportOpen = $state(false);
+  let exportIds = $state.raw<string[]>([]);
+  let clearOpen = $state(false);
+  /** Bumped when Statistics should re-read. */
+  let revision = $state(0);
+
+  function refresh() {
+    revision++;
+    void historyStore.reload();
   }
+
+  function exportRecords(ids: string[]) {
+    exportIds = ids;
+    exportOpen = true;
+  }
+
+  function run(command: Command) {
+    if (command === 'export') return exportRecords([]);
+    if (command === 'statistics') {
+      view = 'statistics';
+      return;
+    }
+    view = 'history';
+    if (command === 'transcribe') pane?.openImport();
+    else void pane?.focusSearch(command === 'find');
+  }
+
+  // macOS has these in its menu bar, which sends `history-command` itself.
+  function onkeydown(event: KeyboardEvent) {
+    if (isMac || !event.ctrlKey || event.defaultPrevented) return;
+    if (event.key !== 'o' && event.key !== 'f') return;
+    event.preventDefault();
+    run(event.key === 'o' ? 'transcribe' : 'find');
+  }
+
+  onMount(() => {
+    refresh();
+    void pane?.refreshPasteTarget();
+    const listeners = [
+      listen<Command>('history-command', (event) => run(event.payload)),
+      listen('pipeline-complete', refresh),
+      getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+        if (!focused) return;
+        refresh();
+        void pane?.refreshPasteTarget();
+      }),
+      getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
+        dragging = payload.type === 'enter' || payload.type === 'over';
+        if (payload.type === 'leave') return;
+        view = 'history';
+        if (payload.type === 'drop' && payload.paths[0]) pane?.acceptDrop(payload.paths[0]);
+      }),
+    ];
+    return () => listeners.forEach((l) => void l.then((unlisten) => unlisten()));
+  });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="history-window">
-  <!-- Title bar with drag region -->
-  <header class="title-bar" onmousedown={handleDragRegionMouseDown}>
-    <span class="title-text">History</span>
+<svelte:window {onkeydown} />
+
+<div class="history-window bg-background text-foreground flex h-dvh flex-col overflow-hidden">
+  <header
+    data-tauri-drag-region="deep"
+    class="border-border grid h-[52px] flex-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b select-none"
+  >
+    <div class="min-w-0 pl-20 text-xs" aria-live="polite">
+      {#if pipelineStore.isRecording}
+        <span class="text-destructive flex items-center gap-1.5 tabular-nums">
+          <span class="bg-destructive size-2 animate-pulse rounded-full"></span>
+          Recording {pipelineStore.formattedDuration}
+        </span>
+      {:else if pipelineStore.isProcessing}
+        <span class="text-muted-foreground">Processing…</span>
+      {/if}
+    </div>
+    <Segmented
+      label="View"
+      options={[
+        { value: 'history', label: 'History' },
+        { value: 'statistics', label: 'Statistics' },
+      ]}
+      bind:value={view}
+    />
+    <div class="flex items-center justify-end gap-2 pr-3">
+      <Button
+        variant="outline"
+        size="sm"
+        class={['h-7 gap-1.5', importOpen && view === 'history' && 'border-primary/40 bg-primary/15 text-primary']}
+        onclick={() => run('transcribe')}
+      >
+        <Upload class="size-3.5" />
+        Transcribe file…
+      </Button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          aria-label="More"
+          class="border-border hover:bg-muted focus-visible:ring-ring flex size-7 items-center justify-center rounded-md border focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <Ellipsis class="size-4" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end">
+          <DropdownMenu.Item onclick={() => exportRecords([])}>Export…</DropdownMenu.Item>
+          <DropdownMenu.Item
+            variant="destructive"
+            disabled={historyStore.total === 0}
+            onclick={() => (clearOpen = true)}
+          >
+            Clear history…
+          </DropdownMenu.Item>
+          {#if !isMac}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={() => invoke('open_settings', { tab: null })}>
+              Settings…
+            </DropdownMenu.Item>
+          {/if}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+      {#if showWindowControls}
+        <WindowControls />
+      {/if}
+    </div>
   </header>
 
-  <div class="history-content">
-    <HistoryPane />
+  <div class={view === 'history' ? 'contents' : 'hidden'}>
+    <HistoryPane
+      bind:this={pane}
+      bind:importOpen
+      active={view === 'history'}
+      {dragging}
+      {isMac}
+      onexport={exportRecords}
+    />
   </div>
+  {#if view === 'statistics'}
+    <InsightsPane {revision} />
+  {/if}
 </div>
 
-<style>
-  .history-window {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100vh;
-    background: var(--background);
-    position: relative;
-  }
+<ExportDialog bind:open={exportOpen} selectedIds={exportIds} />
 
-  /* Title bar */
-  .title-bar {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 54px;
-    background-color: var(--background);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-    /* Enable window dragging */
-    -webkit-app-region: drag;
-    app-region: drag;
-    /* Prevent text selection */
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  .title-text {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--foreground);
-    user-select: none;
-  }
-
-  .history-content {
-    flex: 1;
-    min-height: 0;
-  }
-</style>
+<AlertDialog.Root bind:open={clearOpen}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Clear all history?</AlertDialog.Title>
+      <AlertDialog.Description>
+        This permanently deletes all {historyStore.total.toLocaleString('en-AU')} transcription{historyStore.total ===
+        1
+          ? ''
+          : 's'}. It cannot be undone.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        variant="destructive"
+        onclick={() => {
+          clearOpen = false;
+          void historyStore.removeAll();
+        }}
+      >
+        Clear history
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

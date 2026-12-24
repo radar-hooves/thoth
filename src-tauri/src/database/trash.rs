@@ -51,6 +51,8 @@ pub struct TrashEntry {
     /// `true` when the WAV was moved to the Trash dir; `false` when another
     /// live row still referenced the same path and the move was skipped.
     pub audio_moved: bool,
+    /// Where the audio file is now; `None` when there is none.
+    pub audio_path: Option<String>,
 }
 
 // =============================================================================
@@ -508,8 +510,9 @@ pub(crate) fn list_trash_with_conn(conn: &Connection) -> Result<Vec<TrashEntry>,
                   created_at,
                   deleted_at,
                   duration_seconds,
-                  COALESCE(audio_path, '') AS audio_path_str,
-                  audio_moved
+                  audio_path,
+                  audio_moved,
+                  original_path
            FROM trash
            ORDER BY deleted_at DESC"#,
     )?;
@@ -522,8 +525,9 @@ pub(crate) fn list_trash_with_conn(conn: &Connection) -> Result<Vec<TrashEntry>,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, Option<f64>>(4)?,
-                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(5)?,
                 r.get::<_, i32>(6)?,
+                r.get::<_, Option<String>>(7)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -537,16 +541,19 @@ pub(crate) fn list_trash_with_conn(conn: &Connection) -> Result<Vec<TrashEntry>,
                 created_at,
                 deleted_at,
                 duration_seconds,
-                audio_path_str,
+                recorded_path,
                 audio_moved,
+                original_path,
             )| {
-                let file_bytes = if !audio_path_str.is_empty() {
-                    std::fs::metadata(&audio_path_str)
-                        .map(|m| m.len())
-                        .unwrap_or(0)
-                } else {
-                    0
-                };
+                // A move to the Trash that failed leaves the file where it was.
+                let audio_path = [recorded_path, original_path]
+                    .into_iter()
+                    .flatten()
+                    .find(|p| std::path::Path::new(p).is_file());
+                let file_bytes = audio_path
+                    .as_deref()
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .map_or(0, |m| m.len());
                 TrashEntry {
                     id,
                     text_preview,
@@ -555,6 +562,7 @@ pub(crate) fn list_trash_with_conn(conn: &Connection) -> Result<Vec<TrashEntry>,
                     duration_seconds,
                     file_bytes,
                     audio_moved: audio_moved != 0,
+                    audio_path,
                 }
             },
         )
@@ -785,6 +793,35 @@ mod tests {
         assert!(wav_path.exists(), "WAV must be restored to original path");
 
         // Clean up env var so other tests in the same run are unaffected.
+        unsafe { std::env::remove_var("THOTH_DATA_DIR") };
+    }
+
+    #[serial_test::serial]
+    #[test]
+    fn a_listed_entry_names_the_audio_file_where_it_is_now() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // SAFETY: `#[serial]` guarantees no other test in this binary modifies
+        // THOTH_DATA_DIR concurrently, making the mutation race-free.
+        unsafe { std::env::set_var("THOTH_DATA_DIR", dir.path()) };
+
+        let wav_path = dir.path().join("test.wav");
+        write_dummy_wav(&wav_path);
+        let mut conn = make_test_db();
+        seed_transcription(&conn, "t1", "hello", wav_path.to_str(), None);
+        quarantine_recordings_with_conn(&mut conn, &["t1".to_string()]).expect("quarantine");
+
+        let listed = |conn: &Connection| list_trash_with_conn(conn).expect("list").remove(0);
+        let trashed = listed(&conn).audio_path.expect("path in the Trash");
+        assert!(std::path::Path::new(&trashed).starts_with(dir.path().join("Trash")));
+
+        // The move that never happened.
+        std::fs::rename(&trashed, &wav_path).unwrap();
+        assert_eq!(listed(&conn).audio_path.as_deref(), wav_path.to_str());
+
+        std::fs::remove_file(&wav_path).unwrap();
+        let gone = listed(&conn);
+        assert_eq!((gone.audio_path, gone.file_bytes), (None, 0));
+
         unsafe { std::env::remove_var("THOTH_DATA_DIR") };
     }
 

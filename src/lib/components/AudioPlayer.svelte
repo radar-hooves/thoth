@@ -1,318 +1,204 @@
 <script lang="ts">
   /**
-   * Compact audio player for WAV playback with waveform visualisation.
-   * Reads audio files from disk via Tauri fs plugin, decodes via Web Audio API.
+   * Plays a recording's WAV: read through the fs plugin, decoded by Web Audio.
    */
   import { readFile } from '@tauri-apps/plugin-fs';
-  import { Button } from '@poodle64/ui/button';
+  import Play from '@lucide/svelte/icons/play';
+  import Pause from '@lucide/svelte/icons/pause';
 
-  interface Props {
-    /** Absolute filesystem path to the WAV file */
-    audioPath: string;
-  }
+  let { audioPath }: { audioPath: string } = $props();
 
-  let { audioPath }: Props = $props();
+  const BARS = 36;
 
-  // Playback state
   let isPlaying = $state(false);
   let currentTime = $state(0);
   let duration = $state(0);
-  let isLoaded = $state(false);
+  let bars = $state.raw<number[]>([]);
   let error = $state<string | null>(null);
-  let waveformData = $state<number[]>([]);
+  let rate = $state(1);
 
-  // Audio context and nodes
-  let audioContext: AudioContext | null = null;
-  let audioBuffer: AudioBuffer | null = null;
-  let sourceNode: AudioBufferSourceNode | null = null;
-  let startOffset = 0;
-  let startTime = 0;
-  let animationFrame: number | null = null;
-  let progressBar = $state<HTMLDivElement | null>(null);
+  let context: AudioContext | null = null;
+  let buffer: AudioBuffer | null = null;
+  let source: AudioBufferSourceNode | null = null;
+  let offset = 0;
+  let startedAt = 0;
+  let frame = 0;
 
-  const WAVEFORM_BARS = 80;
+  // A reload hands over a new record with the same path: that is not a new file.
+  const path = $derived(audioPath);
 
-  // Load audio when path changes
   $effect(() => {
-    if (audioPath) {
-      loadAudio();
-    }
-
+    let stale = false;
+    void load(path, () => stale);
     return () => {
+      stale = true;
       cleanup();
     };
   });
 
-  async function loadAudio() {
+  async function load(path: string, isStale: () => boolean) {
     error = null;
-    isLoaded = false;
-    cleanup();
-
     try {
-      const bytes = await readFile(audioPath);
-      audioContext = new AudioContext();
-      audioBuffer = await audioContext.decodeAudioData(bytes.buffer as ArrayBuffer);
-      duration = audioBuffer.duration;
-      waveformData = generateWaveform(audioBuffer, WAVEFORM_BARS);
-      isLoaded = true;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes('path not allowed') || msg.includes('not found')) {
-        error = 'Audio file not available';
-      } else {
-        error = 'Failed to load audio';
+      const bytes = await readFile(path);
+      if (isStale()) return;
+      const next = new AudioContext();
+      const decoded = await next.decodeAudioData(bytes.buffer as ArrayBuffer);
+      if (isStale()) {
+        void next.close();
+        return;
       }
+      context = next;
+      buffer = decoded;
+      duration = decoded.duration;
+      bars = waveform(decoded);
+    } catch (e) {
+      if (isStale()) return;
       console.error('AudioPlayer load error:', e);
+      error = 'Audio file not available';
     }
   }
 
-  function generateWaveform(buffer: AudioBuffer, bars: number): number[] {
-    const data = buffer.getChannelData(0);
-    const blockSize = Math.floor(data.length / bars);
-    const result: number[] = [];
-
-    for (let i = 0; i < bars; i++) {
+  function waveform(audio: AudioBuffer): number[] {
+    const data = audio.getChannelData(0);
+    const block = Math.floor(data.length / BARS);
+    const levels = Array.from({ length: BARS }, (_, i) => {
       let sum = 0;
-      const start = i * blockSize;
-      for (let j = start; j < start + blockSize && j < data.length; j++) {
-        sum += Math.abs(data[j]!);
-      }
-      result.push(sum / blockSize);
-    }
-
-    // Normalise to 0-1 range
-    const max = Math.max(...result, 0.001);
-    return result.map((v) => v / max);
+      for (let j = i * block; j < (i + 1) * block; j++) sum += Math.abs(data[j]!);
+      return sum / block;
+    });
+    const max = Math.max(...levels, 0.001);
+    return levels.map((level) => level / max);
   }
 
   function play() {
-    if (!audioContext || !audioBuffer) return;
-
-    if (audioContext.state === 'suspended') {
-      audioContext.resume();
-    }
-
-    sourceNode = audioContext.createBufferSource();
-    sourceNode.buffer = audioBuffer;
-    sourceNode.connect(audioContext.destination);
-    sourceNode.onended = handlePlaybackEnded;
-
-    startTime = audioContext.currentTime;
-    sourceNode.start(0, startOffset);
+    if (!context || !buffer) return;
+    if (context.state === 'suspended') void context.resume();
+    source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.playbackRate.value = rate;
+    source.onended = ended;
+    startedAt = context.currentTime;
+    source.start(0, offset);
     isPlaying = true;
-    updateProgress();
+    progress();
   }
 
-  function pause() {
-    if (!audioContext || !sourceNode) return;
-
-    startOffset += audioContext.currentTime - startTime;
-    sourceNode.onended = null;
-    sourceNode.stop();
-    sourceNode = null;
-    isPlaying = false;
-    cancelProgressUpdate();
-  }
-
-  function togglePlayPause() {
-    if (isPlaying) {
-      pause();
-    } else {
-      play();
+  function stop() {
+    cancelAnimationFrame(frame);
+    if (source) {
+      source.onended = null;
+      source.stop();
+      source = null;
     }
+    isPlaying = false;
   }
 
-  function handlePlaybackEnded() {
-    isPlaying = false;
-    startOffset = 0;
+  export function toggle() {
+    if (!isPlaying) return play();
+    offset = elapsed();
+    stop();
+  }
+
+  /** Seconds into the recording, at the current speed. */
+  const elapsed = () => offset + (context!.currentTime - startedAt) * rate;
+
+  function nextRate() {
+    if (isPlaying) {
+      offset = elapsed();
+      startedAt = context!.currentTime;
+    }
+    rate = rate === 2 ? 1 : rate + 0.5;
+    if (source) source.playbackRate.value = rate;
+  }
+
+  function ended() {
+    stop();
+    offset = 0;
     currentTime = 0;
-    cancelProgressUpdate();
   }
 
-  function updateProgress() {
-    if (!audioContext || !isPlaying) return;
-
-    currentTime = startOffset + (audioContext.currentTime - startTime);
-    if (currentTime >= duration) {
-      currentTime = duration;
-      handlePlaybackEnded();
-      return;
-    }
-
-    animationFrame = requestAnimationFrame(updateProgress);
+  function progress() {
+    currentTime = Math.min(duration, elapsed());
+    if (currentTime >= duration) ended();
+    else frame = requestAnimationFrame(progress);
   }
 
-  function cancelProgressUpdate() {
-    if (animationFrame !== null) {
-      cancelAnimationFrame(animationFrame);
-      animationFrame = null;
-    }
-  }
-
-  function handleProgressClick(event: MouseEvent) {
-    if (!progressBar || !duration) return;
-
-    const rect = progressBar.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const wasPlaying = isPlaying;
-
-    if (isPlaying) {
-      pause();
-    }
-
-    startOffset = fraction * duration;
-    currentTime = startOffset;
-
-    if (wasPlaying) {
-      play();
-    }
-  }
-
-  function formatTime(seconds: number): string {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  function seek(seconds: number) {
+    const resume = isPlaying;
+    stop();
+    offset = currentTime = Math.max(0, Math.min(duration, seconds));
+    if (resume) play();
   }
 
   function cleanup() {
-    cancelProgressUpdate();
-    if (sourceNode) {
-      sourceNode.onended = null;
-      try {
-        sourceNode.stop();
-      } catch {
-        // Already stopped
-      }
-      sourceNode = null;
-    }
-    if (audioContext) {
-      audioContext.close();
-      audioContext = null;
-    }
-    audioBuffer = null;
-    isPlaying = false;
-    currentTime = 0;
-    startOffset = 0;
-    duration = 0;
-    waveformData = [];
-    isLoaded = false;
+    stop();
+    void context?.close();
+    context = null;
+    buffer = null;
+    offset = currentTime = duration = 0;
+    bars = [];
   }
 
-  const progressFraction = $derived(duration > 0 ? currentTime / duration : 0);
+  function clock(seconds: number): string {
+    return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+  }
 </script>
 
-{#if error}
-  <div class="player player-error">
-    <span class="error-text">{error}</span>
-  </div>
-{:else if !isLoaded}
-  <div class="player player-loading">
-    <span class="loading-text">Loading audio...</span>
-  </div>
-{:else}
-  <div class="player">
-    <Button
-      size="icon"
-      class="play-btn rounded-full"
-      onclick={togglePlayPause}
+<div class="border-border/60 flex h-[38px] flex-none items-center gap-3 border-t px-5">
+  {#if error || !bars.length}
+    <span class="text-muted-foreground text-xs">{error ?? 'Loading audio…'}</span>
+  {:else}
+    <button
+      type="button"
+      class="border-border-strong bg-muted focus-visible:ring-ring flex size-6 flex-none items-center justify-center rounded-full border focus-visible:ring-2 focus-visible:outline-none"
+      onclick={toggle}
       aria-label={isPlaying ? 'Pause' : 'Play'}
     >
       {#if isPlaying}
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <rect x="6" y="4" width="4" height="16" rx="1"></rect>
-          <rect x="14" y="4" width="4" height="16" rx="1"></rect>
-        </svg>
+        <Pause class="size-3 fill-current" />
       {:else}
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <polygon points="6,4 20,12 6,20"></polygon>
-        </svg>
+        <Play class="ml-px size-3 fill-current" />
       {/if}
-    </Button>
-
-    <span class="time">{formatTime(currentTime)}</span>
-
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    </button>
+    <span class="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+      {clock(currentTime)} / {clock(duration)}
+    </span>
     <div
-      class="waveform"
-      bind:this={progressBar}
-      onclick={handleProgressClick}
+      class="flex h-[18px] min-w-0 flex-1 cursor-pointer items-center gap-0.5"
       role="slider"
+      tabindex="0"
       aria-label="Audio progress"
       aria-valuemin={0}
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(currentTime)}
-      tabindex="0"
+      onclick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        seek(((event.clientX - box.left) / box.width) * duration);
+      }}
+      onkeydown={(event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        seek(currentTime + (event.key === 'ArrowLeft' ? -5 : 5));
+      }}
     >
-      {#each waveformData as amplitude, i}
-        {@const barProgress = i / waveformData.length}
-        <div
-          class="bar"
-          class:played={barProgress <= progressFraction}
-          style:height="{Math.max(8, amplitude * 100)}%"
-        ></div>
+      {#each bars as level, i (i)}
+        <span
+          class={[
+            'min-w-0 flex-1 rounded-sm',
+            i / BARS < currentTime / duration ? 'bg-primary' : 'bg-border-strong',
+          ]}
+          style:height="{Math.max(20, level * 100)}%"
+        ></span>
       {/each}
     </div>
-
-    <span class="time">{formatTime(duration)}</span>
-  </div>
-{/if}
-
-<style>
-  .player {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 1rem;
-    background: var(--background);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-
-  .player-error,
-  .player-loading {
-    justify-content: center;
-    padding: 0.5rem 1rem;
-  }
-
-  .error-text {
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
-
-  .loading-text {
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
-
-  .time {
-    font-size: 11px;
-    color: var(--muted-foreground);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    flex-shrink: 0;
-    min-width: 32px;
-    text-align: center;
-  }
-
-  .waveform {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    height: 32px;
-    cursor: pointer;
-    min-width: 0;
-  }
-
-  .bar {
-    flex: 1;
-    min-width: 1px;
-    background: var(--border);
-    border-radius: 1px;
-    transition: background 0.05s;
-  }
-
-  .bar.played {
-    background: var(--primary);
-  }
-</style>
+    <button
+      type="button"
+      class="bg-muted text-muted-foreground focus-visible:ring-ring rounded px-1.5 py-0.5 text-xs font-medium tabular-nums focus-visible:ring-2 focus-visible:outline-none"
+      onclick={nextRate}
+      aria-label="Playback speed"
+    >
+      {rate.toFixed(1)}×
+    </button>
+  {/if}
+</div>

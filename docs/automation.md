@@ -8,13 +8,13 @@ This surface is designed to be safe to leave on:
 
 - **Loopback only.** It binds to `127.0.0.1` and is never exposed to the network. Nothing outside your machine can reach it.
 - **Token-authenticated.** Every request must carry a bearer token of the form `sk-thoth-…` (generated from your OS's secure random source on first run). Requests without it are rejected.
-- **On by default, but local-only.** Both the control API and the MCP server are enabled out of the box so a local assistant works immediately; because they are loopback + token-gated, this is not a network exposure. You can turn either off in the **Integrations** pane, and the toggle takes effect immediately (no restart).
+- **On by default, but local-only.** Both the control API and the MCP server are enabled out of the box so a local assistant works immediately; because they are loopback + token-gated, this is not a network exposure. You can turn either off under **Settings > App > Advanced**, and the toggle takes effect immediately (no restart).
 
-Default address: `http://127.0.0.1:8765`. You can change the port in the Integrations pane if 8765 clashes with something else.
+Default address: `http://127.0.0.1:8765`. If 8765 clashes with something else, change `integrations.api_port` in `~/.thoth/config.json`.
 
 ## Your token
 
-Open **Settings › Integrations** to view, reveal, copy, or rotate the token. Rotating it invalidates the old one immediately, so any connected client must be updated with the new value. The token also lives in `~/.thoth/config.json`; treat it like a password.
+Open **Settings > App > Advanced** to reveal, copy or rotate the token (on the **Local HTTP API** row). Rotating it invalidates the old one immediately, so any connected client must be updated with the new value. The token also lives in `~/.thoth/config.json`; treat it like a password.
 
 A quick health check from a terminal (every route, `/health` included, takes the token):
 
@@ -72,7 +72,7 @@ Writes use the matching verbs (for example `POST /dictionary` to add an entry, `
 
 ## Turning it off
 
-If you don't use automation, open **Settings › Integrations** and switch off the MCP server, the control API, or both. They stop accepting connections immediately.
+If you don't use automation, open **Settings > App > Advanced** and switch off the MCP server, the **Local HTTP API**, or both. They stop accepting connections immediately.
 
 ## See also
 

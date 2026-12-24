@@ -84,8 +84,8 @@ Tauri commands are the primary interface between frontend and backend services.
 
 ```rust
 #[tauri::command]
-pub fn is_transcription_ready() -> bool {
-    get_service().lock().is_some()
+pub fn get_transcription_backend() -> Option<String> {
+    get_service().lock().as_ref().map(backend_name)
 }
 ```
 
@@ -154,12 +154,10 @@ tauri::Builder::default()
         // Transcription
         transcription::init_transcription,
         transcription::transcribe_file,
-        transcription::is_transcription_ready,
         // Enhancement
         enhancement::check_ollama_available,
         enhancement::enhance_text,
         // Database
-        database::init_database,
         database::transcription::save_transcription,
     ])
 ```
@@ -204,20 +202,6 @@ impl TranscriptionService {
             Self::Parakeet(service) => service.transcribe(audio_path),
         }
     }
-}
-```
-
-### Error Conversion in Commands
-
-Convert domain errors to user-friendly strings at the command boundary:
-
-```rust
-#[tauri::command]
-pub fn init_database() -> Result<(), String> {
-    initialise_database().map_err(|e| {
-        tracing::error!("Failed to initialise database: {}", e);
-        format!("Failed to initialise database: {}", e)
-    })
 }
 ```
 

@@ -874,7 +874,6 @@ fn warmup_whisper_fallback(manifest: &manifest::ModelManifest) {
 }
 
 /// Check if transcription service is ready
-#[tauri::command]
 pub fn is_transcription_ready() -> bool {
     get_service().lock().is_some()
 }
@@ -933,7 +932,6 @@ pub fn is_whisper_model_downloaded(model_id: String) -> bool {
 }
 
 /// Filter transcription text to clean up filler words and formatting
-#[tauri::command]
 pub fn filter_transcription(text: String, options: Option<FilterOptions>) -> String {
     let filter_options = options.unwrap_or_default();
     let output_filter = OutputFilter::new(filter_options);

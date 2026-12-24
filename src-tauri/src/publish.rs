@@ -278,7 +278,7 @@ async fn publish_once(require_ready: bool) -> Result<(), String> {
     if !publish_cfg.username.trim().is_empty() && password.is_none() {
         return Err(
             "A username is set but no password is stored — enter the password in \
-             Settings → Integrations"
+             Settings → App"
                 .to_string(),
         );
     }

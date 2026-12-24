@@ -1,161 +1,85 @@
 <script lang="ts">
-  import type { TranscriptionRecord } from '../stores/history.svelte';
-  import { historyStore } from '../stores/history.svelte';
   import { Checkbox } from '@poodle64/ui/checkbox';
-  import { Badge } from '@poodle64/ui/badge';
   import * as ContextMenu from '@poodle64/ui/context-menu';
-  import Copy from '@lucide/svelte/icons/copy';
-  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import type { TranscriptionRecord } from '../stores/history.svelte';
+  import { formatTotalDuration } from '../utils/format';
+  import { isImport, previewText, timeLabel } from '../utils/history';
+  import Highlight from './Highlight.svelte';
 
   interface Props {
     item: TranscriptionRecord;
-    selected?: boolean;
-    bulkSelected?: boolean;
-    bulkMode?: boolean;
-    onSelect?: (item: TranscriptionRecord) => void;
-    onBulkToggle?: (item: TranscriptionRecord) => void;
-    onCopy?: (item: TranscriptionRecord) => void;
-    onDelete?: (item: TranscriptionRecord) => void;
+    query?: string;
+    selected: boolean;
+    checked: boolean;
+    bulkMode: boolean;
+    onpick: (item: TranscriptionRecord, event: MouseEvent) => void;
+    oncopy: (item: TranscriptionRecord) => void;
+    ondelete: (item: TranscriptionRecord) => void;
+    deleteLabel: string;
   }
 
   let {
     item,
-    selected = false,
-    bulkSelected = false,
-    bulkMode = false,
-    onSelect,
-    onBulkToggle,
-    onCopy,
-    onDelete,
+    query = '',
+    selected,
+    checked,
+    bulkMode,
+    onpick,
+    oncopy,
+    ondelete,
+    deleteLabel,
   }: Props = $props();
 
-  const previewText = $derived.by(() => {
-    const text = item.text.trim();
-    const maxLength = 80;
-    if (text.length <= maxLength) {
-      return text;
-    }
-    return text.slice(0, maxLength).trim() + '...';
-  });
-
-  function handleClick(event: MouseEvent) {
-    if (event.metaKey || event.ctrlKey) {
-      event.preventDefault();
-      onBulkToggle?.(item);
-      return;
-    }
-    onSelect?.(item);
-  }
-
-  function handleCheckboxChange() {
-    onBulkToggle?.(item);
-  }
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      onSelect?.(item);
-    }
-  }
-
-  function handleCopy() {
-    onCopy?.(item);
-  }
-
-  function handleDelete() {
-    onDelete?.(item);
-  }
+  const preview = $derived(previewText(item.text, query));
 </script>
 
 <ContextMenu.Root>
-  <ContextMenu.Trigger class="select-none">
+  <ContextMenu.Trigger>
     {#snippet child({ props })}
-      <button
+      <div
         {...props}
-        class={[
-          'flex h-[72px] w-full flex-row items-start overflow-hidden border-b px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-          selected
-            ? 'bg-primary text-primary-foreground hover:bg-primary'
-            : 'hover:bg-accent/50',
-          bulkSelected && !selected && 'bg-primary/10',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        onclick={handleClick}
-        onkeydown={handleKeydown}
-        aria-selected={selected}
+        id="record-{item.id}"
         role="option"
+        aria-selected={selected}
+        tabindex="-1"
+        class={[
+          'mx-1.5 my-0.5 flex cursor-default gap-2 rounded-md border px-2.5 py-2 outline-none select-none',
+          selected ? 'border-primary/40 bg-primary/15' : 'hover:bg-muted/50 border-transparent',
+          checked && !selected && 'bg-primary/10',
+        ]}
+        onclick={(event) => onpick(item, event)}
       >
-        <!-- Checkbox area -->
-        <div
-          class="mr-3 flex shrink-0 items-center justify-center transition-opacity"
-          class:opacity-0={!bulkMode && !bulkSelected}
-          class:opacity-100={bulkMode || bulkSelected}
-        >
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            onclick={(e) => {
-              e.stopPropagation();
-              handleCheckboxChange();
-            }}
-          >
-            <Checkbox
-              checked={bulkSelected}
-              class={selected
-                ? 'border-primary-foreground/50 data-[state=checked]:bg-primary-foreground data-[state=checked]:text-primary'
-                : ''}
-            />
-          </div>
-        </div>
-
-        <!-- Content -->
+        {#if bulkMode}
+          <Checkbox {checked} class="pointer-events-none mt-0.5" tabindex={-1} />
+        {/if}
         <div class="flex min-w-0 flex-1 flex-col gap-1">
-          <span
-            class="line-clamp-2 break-words text-sm leading-snug"
-            class:text-foreground={!selected}
-            class:text-primary-foreground={selected}
-          >
-            {#if previewText}
-              {previewText}
+          <p class="line-clamp-2 text-[0.8125rem] leading-snug break-words">
+            {#if preview}
+              <Highlight text={preview} {query} />
             {:else}
-              <span class={['italic', !selected && 'text-muted-foreground']}>No words came back</span>
+              <span class="text-muted-foreground italic">No words came back</span>
             {/if}
-          </span>
-          <div class="flex flex-wrap items-center gap-2">
-            <span
-              class={[
-                'text-xs',
-                selected ? 'text-primary-foreground/70' : 'text-muted-foreground',
-              ].join(' ')}>{historyStore.formatDate(item.timestamp)}</span
-            >
-            {#if item.duration > 0}
-              <span
-                class={[
-                  'text-xs',
-                  selected ? 'text-primary-foreground/70' : 'text-muted-foreground',
-                ].join(' ')}>{historyStore.formatDuration(item.duration)}</span
-              >
-            {/if}
-            {#if item.enhanced}
-              <Badge variant={selected ? 'secondary' : 'default'} class="h-4 px-1.5 text-[10px]"
-                >Enhanced</Badge
-              >
+          </p>
+          <div class="text-muted-foreground flex items-center justify-between text-[0.71875rem]">
+            <span class="tabular-nums">
+              {timeLabel(item.timestamp)}{item.duration > 0
+                ? ` · ${formatTotalDuration(item.duration)}`
+                : ''}
+            </span>
+            {#if isImport(item.audioPath)}
+              <span class="border-border-strong bg-muted text-foreground rounded-full border px-2 font-semibold">File</span>
+            {:else if item.enhanced}
+              <span class="border-primary/40 bg-primary/15 text-primary rounded-full border px-2 font-semibold">AI</span>
             {/if}
           </div>
         </div>
-      </button>
+      </div>
     {/snippet}
   </ContextMenu.Trigger>
-
   <ContextMenu.Content>
-    <ContextMenu.Item onclick={handleCopy} disabled={!previewText}>
-      <Copy class="size-4" />
-      Copy
-    </ContextMenu.Item>
-    <ContextMenu.Item variant="destructive" onclick={handleDelete}>
-      <Trash2 class="size-4" />
-      Delete
+    <ContextMenu.Item onclick={() => oncopy(item)} disabled={!preview}>Copy</ContextMenu.Item>
+    <ContextMenu.Item variant="destructive" onclick={() => ondelete(item)}>
+      {deleteLabel}
     </ContextMenu.Item>
   </ContextMenu.Content>
 </ContextMenu.Root>

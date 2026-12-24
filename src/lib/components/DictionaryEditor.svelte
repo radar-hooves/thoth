@@ -5,19 +5,19 @@
   import { toast } from 'svelte-sonner';
   import { superForm, defaults } from 'sveltekit-superforms';
   import { zod4 } from 'sveltekit-superforms/adapters';
-  import { LoadingState } from '#lib/components/common/index.js';
   import { dictionarySchema } from '#lib/schemas/dictionary.js';
   import { Button } from '@poodle64/ui/button';
   import { Input } from '@poodle64/ui/input';
   import { Checkbox } from '@poodle64/ui/checkbox';
   import { Label } from '@poodle64/ui/label';
-  import { Badge } from '@poodle64/ui/badge';
+  import { Switch } from '@poodle64/ui/switch';
+  import { SettingsGroup } from '@poodle64/ui/settings-window';
+  import { SettingsRow } from '@poodle64/ui/settings-row';
+  import { configStore } from '../stores/config.svelte';
   import * as Table from '@poodle64/ui/table';
   import * as Form from '@poodle64/ui/form';
   import { Alert, AlertDescription } from '@poodle64/ui/alert';
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
-  import Download from '@lucide/svelte/icons/download';
-  import Upload from '@lucide/svelte/icons/upload';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
@@ -36,6 +36,11 @@
 
   // Column sorting (display-only)
   type SortKey = 'from' | 'to' | 'caseSensitive';
+  const COLUMNS: { key: SortKey; label: string }[] = [
+    { key: 'from', label: 'Heard' },
+    { key: 'to', label: 'Written as' },
+    { key: 'caseSensitive', label: 'Case' },
+  ];
   let sortKey = $state<SortKey | null>(null);
   let sortDir = $state<'asc' | 'desc'>('asc');
 
@@ -169,186 +174,151 @@
   {/if}
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col gap-6">
+<SettingsGroup
+  title="Dictionary · {dictionaryStore.entries.length} {dictionaryStore.entries.length === 1
+    ? 'entry'
+    : 'entries'}"
+>
+  <SettingsRow label="Use while listening (Whisper)">
+    <Switch
+      aria-label="Use these words while listening"
+      checked={configStore.transcription.vocabularyBias}
+      onCheckedChange={async (on) => {
+        configStore.updateTranscription('vocabularyBias', on);
+        await configStore.save();
+      }}
+    />
+    <Button variant="outline" size="sm" onclick={importFromFile}>Import…</Button>
+    <Button variant="outline" size="sm" onclick={exportToFile}>Export…</Button>
+  </SettingsRow>
+
   {#if dictionaryStore.error}
-    <Alert variant="destructive">
+    <Alert variant="destructive" class="m-2 w-auto">
       <AlertDescription>{dictionaryStore.error}</AlertDescription>
     </Alert>
   {/if}
 
-  <form use:enhance class="shrink-0 rounded-lg border p-4">
-    <div class="flex gap-3">
-      <Form.Field {form} name="from" class="flex-1">
-        {#snippet children({ constraints })}
-          <Form.Control>
-            {#snippet children({ props })}
-              <Form.Label>Replace</Form.Label>
-              <Input
-                {...props}
-                {...constraints}
-                type="text"
-                bind:value={$formData.from}
-                placeholder="Text to find..."
-              />
-            {/snippet}
-          </Form.Control>
-          <Form.FieldErrors />
-        {/snippet}
-      </Form.Field>
-
-      <Form.Field {form} name="to" class="flex-1">
-        {#snippet children({ constraints })}
-          <Form.Control>
-            {#snippet children({ props })}
-              <Form.Label>With</Form.Label>
-              <Input
-                {...props}
-                {...constraints}
-                type="text"
-                bind:value={$formData.to}
-                placeholder="Replacement text..."
-              />
-            {/snippet}
-          </Form.Control>
-          <Form.FieldErrors />
-        {/snippet}
-      </Form.Field>
-    </div>
-
-    <div class="mt-3 flex items-center justify-between">
-      <Form.ElementField {form} name="caseSensitive">
-        {#snippet children({ value, constraints })}
-          <div class="flex items-center gap-2">
-            <Checkbox
-              id="case-sensitive"
+  <form use:enhance class="border-border/60 flex items-start gap-2 border-b px-3.5 py-1.5">
+    <Form.Field {form} name="from" class="min-w-0 flex-1 space-y-0">
+      {#snippet children({ constraints })}
+        <Form.Control>
+          {#snippet children({ props })}
+            <Input
+              {...props}
               {...constraints}
-              checked={value as boolean}
-              onCheckedChange={(checked) => ($formData.caseSensitive = checked === true)}
+              type="text"
+              bind:value={$formData.from}
+              aria-label="Heard as"
+              placeholder="Heard as…"
             />
-            <Label for="case-sensitive" class="cursor-pointer text-sm font-normal">
-              Case sensitive
-            </Label>
-          </div>
-        {/snippet}
-      </Form.ElementField>
-
-      <div class="flex gap-2">
-        {#if editing}
-          <Button type="button" variant="secondary" size="sm" onclick={resetForm}>Cancel</Button>
-        {/if}
-        <Button type="submit" size="sm">
-          {editing ? 'Update' : 'Add'} Entry
-        </Button>
-      </div>
-    </div>
+          {/snippet}
+        </Form.Control>
+        <Form.FieldErrors class="text-xs" />
+      {/snippet}
+    </Form.Field>
+    <span class="text-muted-foreground flex h-7 items-center" aria-hidden="true">→</span>
+    <Form.Field {form} name="to" class="min-w-0 flex-1 space-y-0">
+      {#snippet children({ constraints })}
+        <Form.Control>
+          {#snippet children({ props })}
+            <Input
+              {...props}
+              {...constraints}
+              type="text"
+              bind:value={$formData.to}
+              aria-label="Written as"
+              placeholder="Written as…"
+            />
+          {/snippet}
+        </Form.Control>
+        <Form.FieldErrors class="text-xs" />
+      {/snippet}
+    </Form.Field>
+    <Form.ElementField {form} name="caseSensitive">
+      {#snippet children({ value, constraints })}
+        <div class="flex h-7 items-center gap-1.5">
+          <Checkbox
+            id="case-sensitive"
+            {...constraints}
+            checked={value as boolean}
+            onCheckedChange={(checked) => ($formData.caseSensitive = checked === true)}
+          />
+          <Label for="case-sensitive" class="cursor-pointer text-xs font-normal">Case</Label>
+        </div>
+      {/snippet}
+    </Form.ElementField>
+    {#if editing}
+      <Button type="button" variant="ghost" size="sm" onclick={resetForm}>Cancel</Button>
+    {/if}
+    <Button type="submit" size="sm">{editing ? 'Update' : '+ Add'}</Button>
   </form>
 
-  <div class="flex min-h-0 flex-1 flex-col gap-3">
-    <div class="flex shrink-0 items-center justify-between">
-      <span class="text-muted-foreground text-sm">
-        {dictionaryStore.entries.length}
-        {dictionaryStore.entries.length === 1 ? 'entry' : 'entries'}
-      </span>
-      <div class="flex gap-2">
-        <Button variant="outline" size="sm" onclick={importFromFile}>
-          <Download class="mr-1.5 h-3.5 w-3.5" />
-          Import
-        </Button>
-        <Button variant="outline" size="sm" onclick={exportToFile}>
-          <Upload class="mr-1.5 h-3.5 w-3.5" />
-          Export
-        </Button>
-      </div>
-    </div>
-
-    {#if dictionaryStore.loading}
-      <LoadingState message="Loading dictionary..." />
-    {:else if dictionaryStore.entries.length === 0}
-      <div class="rounded-lg border border-dashed p-8 text-center">
-        <p class="text-muted-foreground text-sm">No dictionary entries yet.</p>
-        <p class="text-muted-foreground/70 mt-2 text-xs">
-          Add entries above to automatically replace text in your transcriptions.
-        </p>
-      </div>
-    {:else}
-      <div
-        class="min-h-0 flex-1 overflow-hidden rounded-lg border [&>[data-slot=table-container]]:h-full"
-      >
-        <Table.Root>
-          <Table.Header class="bg-card sticky top-0 z-10">
-            <Table.Row>
-              <Table.Head>
+  {#if dictionaryStore.loading || dictionaryStore.entries.length === 0}
+    <p class="text-muted-foreground px-3.5 py-3 text-xs">
+      {dictionaryStore.loading
+        ? 'Loading dictionary…'
+        : 'No entries yet. Add one to replace text in your transcriptions.'}
+    </p>
+  {:else}
+    <!-- Scrolls inside itself, so the tab holds still whatever the dictionary's size. -->
+    <div
+      class="max-h-[max(5rem,calc(100dvh_-_30.75rem))] overflow-hidden rounded-b-lg [&>[data-slot=table-container]]:max-h-[inherit] [&>[data-slot=table-container]]:overflow-y-auto"
+    >
+      <Table.Root class="text-xs">
+        <Table.Header class="bg-card sticky top-0 z-10">
+          <Table.Row>
+            {#each COLUMNS as column (column.key)}
+              <Table.Head class="h-7 px-3.5">
                 <button
                   type="button"
-                  class="flex items-center gap-1 hover:text-foreground"
-                  onclick={() => toggleSort('from')}
+                  class="hover:text-foreground flex items-center gap-1"
+                  onclick={() => toggleSort(column.key)}
                 >
-                  Replace {@render sortIcon('from')}
+                  {column.label}
+                  {@render sortIcon(column.key)}
                 </button>
               </Table.Head>
-              <Table.Head>
-                <button
-                  type="button"
-                  class="flex items-center gap-1 hover:text-foreground"
-                  onclick={() => toggleSort('to')}
-                >
-                  With {@render sortIcon('to')}
-                </button>
-              </Table.Head>
-              <Table.Head>
-                <button
-                  type="button"
-                  class="flex items-center gap-1 hover:text-foreground"
-                  onclick={() => toggleSort('caseSensitive')}
-                >
-                  Case {@render sortIcon('caseSensitive')}
-                </button>
-              </Table.Head>
-              <Table.Head class="w-[1%] text-right">Actions</Table.Head>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {#each sortedEntries as entry, position (position)}
-              <Table.Row data-state={sameEntry(editing, entry) ? 'selected' : undefined}>
-                <Table.Cell class="font-medium">{entry.from}</Table.Cell>
-                <Table.Cell class="text-primary">{entry.to}</Table.Cell>
-                <Table.Cell>
-                  {#if entry.caseSensitive}
-                    <Badge variant="secondary" class="text-xs">Sensitive</Badge>
-                  {:else}
-                    <span class="text-muted-foreground text-xs">—</span>
-                  {/if}
-                </Table.Cell>
-                <Table.Cell class="text-right">
-                  <div class="flex justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="size-7"
-                      onclick={() => startEdit(entry)}
-                      title="Edit entry"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="text-destructive hover:text-destructive size-7"
-                      onclick={() => requestDelete(entry)}
-                      title="Delete entry"
-                    >
-                      <Trash2 class="size-3.5" />
-                    </Button>
-                  </div>
-                </Table.Cell>
-              </Table.Row>
             {/each}
-          </Table.Body>
-        </Table.Root>
-      </div>
-    {/if}
-  </div>
-</div>
+            <Table.Head class="h-7 w-[1%]"><span class="sr-only">Actions</span></Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {#each sortedEntries as entry, position (position)}
+            <Table.Row data-state={sameEntry(editing, entry) ? 'selected' : undefined}>
+              <Table.Cell class="px-3.5 py-0.5 font-mono">{entry.from}</Table.Cell>
+              <Table.Cell class="px-3.5 py-0.5">{entry.to}</Table.Cell>
+              <Table.Cell class="text-muted-foreground px-3.5 py-0.5">
+                {entry.caseSensitive ? 'Exact case' : '—'}
+              </Table.Cell>
+              <Table.Cell class="py-0.5 text-right">
+                <div class="flex justify-end">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onclick={() => startEdit(entry)}
+                    title="Edit entry"
+                    aria-label="Edit {entry.from}"
+                  >
+                    <Pencil class="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onclick={() => requestDelete(entry)}
+                    title="Delete entry"
+                    aria-label="Delete {entry.from}"
+                  >
+                    <Trash2 class="size-3.5" />
+                  </Button>
+                </div>
+              </Table.Cell>
+            </Table.Row>
+          {/each}
+        </Table.Body>
+      </Table.Root>
+    </div>
+  {/if}
+</SettingsGroup>
 
 <AlertDialog.Root
   open={pendingDelete !== null}

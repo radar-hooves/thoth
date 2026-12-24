@@ -116,7 +116,6 @@ pub struct DetectedGpu {
 }
 
 /// Get GPU information for the current system
-#[tauri::command]
 pub fn get_gpu_info() -> Result<SystemGpuInfo, Error> {
     #[cfg(target_os = "linux")]
     {

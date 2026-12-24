@@ -136,7 +136,6 @@ impl ModifierKey {
 struct ModifierShortcut {
     id: String,
     modifier: ModifierKey,
-    description: String,
 }
 
 /// Whether a modifier shortcut's key is held (monitoring mode)
@@ -196,20 +195,15 @@ pub fn is_modifier_shortcut(accelerator: &str) -> bool {
 }
 
 /// Register a modifier shortcut for monitoring
-pub fn register_modifier_shortcut(id: String, accelerator: String, description: String) -> bool {
+pub fn register_modifier_shortcut(id: String, accelerator: String) -> bool {
     let Some(modifier) = ModifierKey::from_accelerator(&accelerator) else {
         return false;
     };
 
     let mut registry = get_registry().write();
-    registry.shortcuts.insert(
-        id.clone(),
-        ModifierShortcut {
-            id,
-            modifier,
-            description,
-        },
-    );
+    registry
+        .shortcuts
+        .insert(id.clone(), ModifierShortcut { id, modifier });
     registry.key_states.entry(modifier).or_default();
 
     tracing::info!(
@@ -242,22 +236,6 @@ pub fn unregister_all_modifier_shortcuts() {
 /// Check if a modifier shortcut is registered
 pub fn is_modifier_shortcut_registered(id: &str) -> bool {
     get_registry().read().shortcuts.contains_key(id)
-}
-
-/// Get all registered modifier shortcuts
-pub fn list_modifier_shortcuts() -> Vec<(String, String, String)> {
-    get_registry()
-        .read()
-        .shortcuts
-        .values()
-        .map(|s| {
-            (
-                s.id.clone(),
-                s.modifier.to_accelerator().to_string(),
-                s.description.clone(),
-            )
-        })
-        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -337,8 +315,8 @@ pub async fn enter_capture_mode(app: AppHandle) -> Result<String, Error> {
     {
         if !crate::platform::check_accessibility() {
             return Err(
-                "Accessibility permission required: press Grant on the Overview \
-                        page, then switch Thoth on in System Settings."
+                "Accessibility permission required: press Grant in Settings \
+                        and then switch Thoth on in System Settings."
                     .to_string()
                     .into(),
             );
@@ -1071,8 +1049,7 @@ mod tests {
 
         assert!(register_modifier_shortcut(
             id.to_string(),
-            "ShiftRight".to_string(),
-            "Test".to_string()
+            "ShiftRight".to_string()
         ));
         assert!(is_modifier_shortcut_registered(id));
 
@@ -1086,8 +1063,7 @@ mod tests {
     fn test_register_invalid_accelerator() {
         assert!(!register_modifier_shortcut(
             "test_ks_invalid".to_string(),
-            "F13".to_string(),
-            "Test".to_string()
+            "F13".to_string()
         ));
     }
 

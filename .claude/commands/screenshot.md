@@ -33,8 +33,8 @@ The `$ARGUMENTS` value controls what gets captured:
 
 | Argument      | Behaviour                                  |
 | ------------- | ------------------------------------------ |
-| _(empty)_     | Capture all named windows (main + history) |
-| `main`        | Capture only the main Thoth window         |
+| _(empty)_     | Capture all named windows                  |
+| `settings`    | Capture only the Settings window           |
 | `history`     | Capture only the History window            |
 | `all`         | Capture all windows including unnamed ones |
 | A window name | Capture the window matching that name      |
@@ -49,10 +49,10 @@ screencapture -l <windowID> -o -x docs/branding/<filename>.png
 
 **Filename convention**: derive from the window name:
 
-- `"Thoth"` → `main.png`
-- `"Thoth - History"` → `history.png`
+- `"Thoth Settings"` → `settings.png`
+- `"History"` → `history.png`
 - Unnamed windows → `window-<id>.png`
-- If `$ARGUMENTS` contains a custom filename (e.g., `main overview-tab`), use the second word as the filename stem instead
+- If `$ARGUMENTS` contains a custom filename (e.g., `settings words-tab`), use the second word as the filename stem instead
 
 The `-o` flag excludes window shadows. The `-x` flag suppresses the shutter sound.
 
@@ -65,8 +65,8 @@ Read each captured PNG to verify it captured correctly. Show the image to confir
 List all captured screenshots with their file paths and dimensions:
 
 ```
-docs/branding/main.png (900x800)
-docs/branding/history.png (800x600)
+docs/branding/settings.png (680x580)
+docs/branding/history.png (860x580)
 ```
 
 ## Notes

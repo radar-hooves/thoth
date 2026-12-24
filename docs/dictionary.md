@@ -73,7 +73,7 @@ There is also an optional word-list publishing feature that writes **both** list
 
 ### Through the app
 
-The flat dictionary has a full editor in Thoth's settings. You can add, edit, delete, and sort entries, set the case-sensitive flag on each one, and import or export the list. Whether the dictionary is applied at all is governed by a toggle in the output-filter settings (it is on by default).
+The flat dictionary has a full editor under **Settings > Words**. You can add, edit, delete, and sort entries, set the case-sensitive flag on each one, and import or export the list. The dictionary is always applied.
 
 The canonical registry does not yet have its own settings panel in the app. For now it is managed through the MCP tool below, or by editing `~/.thoth/canonical_terms.json` directly (it is human-readable JSON). When seeded from your dictionary it works automatically; you only need to touch it to change a term's policy.
 

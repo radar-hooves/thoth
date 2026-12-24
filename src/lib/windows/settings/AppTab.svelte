@@ -1,0 +1,170 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { getVersion, setTheme } from '@tauri-apps/api/app';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
+  import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
+  import { toast } from 'svelte-sonner';
+  import { checkForUpdate, downloadAndInstall, getUpdaterState } from '@poodle64/ui/updater';
+  import { Button } from '@poodle64/ui/button';
+  import { Segmented } from '@poodle64/ui/segmented';
+  import { SettingsGroup } from '@poodle64/ui/settings-window';
+  import { SettingsRow } from '@poodle64/ui/settings-row';
+  import { Switch } from '@poodle64/ui/switch';
+  import IntegrationsSettings from '../../components/IntegrationsSettings.svelte';
+  import StoragePane from '../../components/StoragePane.svelte';
+  import WhatsNewDialog from '../../components/WhatsNewDialog.svelte';
+  import { configStore, type Appearance } from '../../stores/config.svelte';
+  import { applyWindowDecorations } from './decorations';
+
+  const isLinux = /Linux/.test(navigator.userAgent);
+  const APPEARANCES: { value: Appearance; label: string }[] = [
+    { value: 'system', label: 'System' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
+
+  const updater = getUpdaterState();
+  let version = $state('');
+  let atLogin = $state(false);
+  let atLoginError = $state<string | null>(null);
+  let inDock = $state(false);
+  let showNotes = $state(false);
+  let storage = $state<StoragePane>();
+
+  const updateStatus = $derived.by(() => {
+    if (updater.state === 'checking') return 'Checking…';
+    if (updater.state === 'downloading') return 'Downloading…';
+    if (updater.state === 'available') return `${updater.updateVersion} available`;
+    if (updater.state === 'up-to-date') return 'Up to date';
+    if (updater.state === 'error') return updater.error || 'Check failed';
+    return 'Not checked';
+  });
+
+  async function setAtLogin(on: boolean) {
+    atLoginError = null;
+    try {
+      await (on ? enable() : disable());
+      atLogin = on;
+    } catch (error) {
+      atLoginError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  async function setInDock(show: boolean) {
+    try {
+      await invoke('set_show_in_dock', { show });
+      inDock = show;
+    } catch (error) {
+      toast.error('Failed to change the Dock icon', { description: String(error) });
+    }
+  }
+
+  async function setAppearance(appearance: Appearance) {
+    configStore.updateGeneral('appearance', appearance);
+    if (!(await configStore.save())) return;
+    try {
+      await setTheme(appearance === 'system' ? null : appearance);
+    } catch (error) {
+      toast.error('Failed to change the appearance', { description: String(error) });
+    }
+  }
+
+  async function setDecorations(on: boolean) {
+    try {
+      await applyWindowDecorations(on, [
+        getCurrentWindow(),
+        await WebviewWindow.getByLabel('history'),
+      ]);
+      configStore.updateGeneral('windowDecorations', on);
+      await configStore.save();
+    } catch (error) {
+      toast.error('Failed to change window decorations', { description: String(error) });
+    }
+  }
+
+  onMount(async () => {
+    try {
+      atLogin = await isEnabled();
+    } catch {
+      atLoginError = 'Failed to check autostart status';
+    }
+    try {
+      inDock = await invoke<boolean>('get_show_in_dock');
+      version = await getVersion();
+    } catch (error) {
+      console.error('Failed to read app state:', error);
+    }
+  });
+</script>
+
+<SettingsGroup title="General">
+  <SettingsRow label="Launch at login" description={atLoginError ?? undefined} controlId="at-login">
+    <Switch id="at-login" checked={atLogin} onCheckedChange={setAtLogin} />
+  </SettingsRow>
+  <SettingsRow
+    label="Show in Dock"
+    description="Menu bar icon stays visible when off"
+    controlId="in-dock"
+  >
+    <Switch id="in-dock" checked={inDock} onCheckedChange={setInDock} />
+  </SettingsRow>
+  <SettingsRow label="Appearance">
+    <Segmented
+      size="sm"
+      label="Appearance"
+      options={APPEARANCES}
+      bind:value={() => configStore.general.appearance, (value) => void setAppearance(value)}
+    />
+  </SettingsRow>
+  {#if isLinux}
+    <SettingsRow label="Window decorations" controlId="decorations">
+      <Switch
+        id="decorations"
+        checked={configStore.general.windowDecorations}
+        onCheckedChange={setDecorations}
+      />
+    </SettingsRow>
+  {/if}
+</SettingsGroup>
+
+<SettingsGroup title="Updates">
+  <SettingsRow label="Thoth {version}">
+    <span class="text-muted-foreground text-xs" role="status">
+      {#if updater.state === 'up-to-date'}<span class="text-status-success" aria-hidden="true">●</span>{/if}
+      {updateStatus}
+    </span>
+    <Button variant="outline" size="sm" onclick={() => (showNotes = true)}>What's new</Button>
+    {#if updater.state === 'available'}
+      <Button size="sm" onclick={downloadAndInstall}>Install</Button>
+    {:else}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={updater.state === 'checking' || updater.state === 'downloading'}
+        onclick={() => checkForUpdate()}
+      >
+        Check now
+      </Button>
+    {/if}
+  </SettingsRow>
+  <SettingsRow label="Check for updates automatically" controlId="auto-update">
+    <Switch
+      id="auto-update"
+      checked={configStore.general.checkForUpdates}
+      onCheckedChange={async (on) => {
+        configStore.updateGeneral('checkForUpdates', on);
+        await configStore.save();
+      }}
+    />
+  </SettingsRow>
+</SettingsGroup>
+
+<StoragePane bind:this={storage} />
+
+<IntegrationsSettings onreset={() => storage?.refresh()} />
+
+{#if showNotes}
+  <WhatsNewDialog force onclose={() => (showNotes = false)} />
+{/if}

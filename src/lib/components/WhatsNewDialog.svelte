@@ -15,6 +15,7 @@
   import { AppDialog } from '@poodle64/ui/app-dialog';
   import { DialogSection } from '@poodle64/ui/dialog-section';
   import { Button } from '@poodle64/ui/button';
+  import { toast } from 'svelte-sonner';
 
   interface NotesItem {
     lead: string | null;
@@ -32,19 +33,29 @@
     sections: NotesSection[];
   }
 
+  interface Props {
+    /** Show the running version's notes even when already seen. */
+    force?: boolean;
+    onclose?: () => void;
+  }
+
+  let { force = false, onclose }: Props = $props();
+
   let notes = $state<ReleaseNotes | null>(null);
   let open = $state(false);
 
   onMount(async () => {
     try {
       const version = await getVersion();
-      // Returns null unless this version differs from the one already seen
-      // AND the changelog has an entry for it — so a local build with no
-      // entry shows nothing rather than an empty dialog.
-      const result = await invoke<ReleaseNotes | null>('whats_new', { version });
+      // Null when the changelog has no entry for this version, and, unless
+      // forced, when its notes have been seen.
+      const result = await invoke<ReleaseNotes | null>('whats_new', { force });
       if (result) {
         notes = result;
         open = true;
+      } else if (force) {
+        toast.info(`No release notes for ${version}`);
+        onclose?.();
       }
     } catch (e) {
       // Never block startup on release notes.
@@ -54,6 +65,7 @@
 
   async function dismiss() {
     open = false;
+    onclose?.();
     if (!notes) return;
     try {
       // Marked seen only on dismissal, so a crash mid-read shows it again

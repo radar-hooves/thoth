@@ -16,29 +16,44 @@
 
   Per-app palette for Thoth: Scribe's Amber palette (DESIGN.md).
 
-  Thoth is dark-only — ModeWatcher defaults to dark and the app has no light-mode
-  toggle — so :root and .dark carry the identical override, exactly as the
-  hand-rolled version this replaces did.
+  Light is :root and dark is .dark; mode-watcher puts the class on <html> from
+  prefers-color-scheme, which follows the app's Appearance setting.
 
   This is a FULL surface-ladder override, not just the primary accent: Thoth's
-  warm amber-tinted neutrals (hue ~67-80) predate the shared design language and
-  differ materially from its default cool-toned dark scale (hue ~250-260).
-  Collapsing onto the shared neutrals would be a real, uninstructed visual
-  change to an already-shipped app, so every --ds-color-* the shadcn semantic
-  surface reads (background/foreground/surface-1/2/3/border/border-strong/
-  muted-foreground, on top of primary/-foreground/-ring) is repointed at
-  Thoth's existing values below. --ds-color-surface-1 (muted/secondary) and
-  --ds-color-surface-2 (card/accent/popover) collapse thoth's five original,
-  overlapping mid-tones (card, popover, muted, accent, border/input) onto the
-  package's three-slot ladder; the one visible change from this is --accent
-  moving from the old muted tier (0.323) to the card tier (0.266) it now
-  shares with --popover, since the ladder only has one card-tier slot to
-  place both in. --ds-color-border-strong has no prior equivalent in Thoth
-  (the package introduces it); it is a modest lift over --ds-color-border,
-  interpolated the same way the shared default scale relates its own border
-  and border-strong values.
+  neutrals are warm and amber-tinted where the shared defaults are cool, so
+  every --ds-color-* the shadcn semantic surface reads is set here.
+  --ds-color-surface-1 is muted/secondary, -2 is card and -3 is popover.
+
+  The sidebar and chart tokens are Thoth's own: @poodle64/ui ships no sidebar
+  or chart component.
 */
-:root,
+:root {
+  --ds-color-background: oklch(0.973 0.007 88.6);
+  --ds-color-foreground: oklch(0.241 0.009 75.2);
+
+  --ds-color-surface-1: oklch(0.943 0.010 87.5);
+  --ds-color-surface-2: oklch(1 0 0);
+  --ds-color-surface-3: oklch(1 0 0);
+
+  --ds-color-muted-foreground: oklch(0.489 0.017 74.3);
+
+  --ds-color-border: oklch(0.890 0.015 84.6);
+  --ds-color-border-strong: oklch(0.813 0.020 83.1);
+
+  /* Dark enough to read as text at 4.5:1 on every surface above. */
+  --ds-color-primary: oklch(0.522 0.112 60.8);
+  --ds-color-primary-foreground: oklch(1 0 0);
+  --ds-color-ring: oklch(0.522 0.112 60.8);
+
+  --ds-color-status-success: oklch(0.490 0.115 150.6);
+  --ds-color-status-warning: oklch(0.518 0.108 77.9);
+  --ds-color-status-error: oklch(0.543 0.179 29.7);
+  --ds-color-destructive: oklch(0.543 0.179 29.7);
+
+  --chart-2: var(--ds-color-status-success);
+  --chart-3: var(--ds-color-status-warning);
+}
+
 .dark {
   --ds-color-background: oklch(0.223 0.002 67.7);
   --ds-color-foreground: oklch(0.933 0.012 79.8);
@@ -56,13 +71,18 @@
   --ds-color-primary-foreground: oklch(0.223 0.002 67.7);
   --ds-color-ring: oklch(0.693 0.124 65.9);
 
-  /* Sidebar and chart tokens follow. @poodle64/ui ships no sidebar or chart
-     component (chrome hue and a qualitative series spread are an app's own
-     decision), so both stay Thoth-owned per 20-sveltekit-frontend.md §CSS
-     Token Standard. Thoth has no sidebar surface today (Settings.svelte's
-     nav is hand-rolled CSS, not the shadcn sidebar utilities) — these are the
-     standard's floor for the day one lands. Chart tokens ARE live (used by
-     InsightsPane) and keep their exact prior values. */
+  /* The package's dark values, restated: the :root set above would win over them. */
+  --ds-color-status-success: oklch(0.76 0.150 150);
+  --ds-color-status-warning: oklch(0.82 0.140 75);
+  --ds-color-status-error: oklch(0.70 0.180 25);
+  --ds-color-destructive: oklch(0.70 0.180 25);
+
+  --chart-2: oklch(0.705 0.154 150);
+  --chart-3: oklch(0.832 0.145 93.2);
+}
+
+:root,
+.dark {
   --sidebar: var(--ds-color-surface-1);
   --sidebar-foreground: var(--ds-color-foreground);
   --sidebar-primary: var(--ds-color-primary);
@@ -71,12 +91,6 @@
   --sidebar-accent-foreground: var(--ds-color-foreground);
   --sidebar-border: var(--ds-color-border);
   --sidebar-ring: var(--ds-color-ring);
-
-  --chart-1: oklch(0.693 0.124 65.9);
-  --chart-2: oklch(0.705 0.154 150);
-  --chart-3: oklch(0.832 0.145 93.2);
-  --chart-4: oklch(0.631 0.177 29.5);
-  --chart-5: oklch(0.507 0.018 76.9);
 }
 
 @theme inline {
@@ -89,11 +103,8 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
 }
 
 @layer base {

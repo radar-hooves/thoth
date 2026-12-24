@@ -5,17 +5,70 @@
 use crate::error::Error;
 use tauri::{AppHandle, Manager};
 
-/// Show a window by label
+/// Open the settings window, on `tab` if given.
 #[tauri::command]
-pub async fn show_window(app: AppHandle, label: &str) -> Result<(), Error> {
-    if let Some(window) = app.get_webview_window(label) {
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
-        tracing::info!("Showed window: {}", label);
-        Ok(())
-    } else {
-        Err(format!("Window '{}' not found", label).into())
+pub fn open_settings(app: AppHandle, tab: Option<String>) {
+    desktop_shell::settings::open(&app, tab.as_deref());
+}
+
+/// The name of the app `paste_to_previous_app` would paste into; `None` when
+/// unknown, and away from macOS.
+#[tauri::command]
+pub fn paste_target() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::previous_app().map(|(_, name)| name)
     }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Hide History, bring the previous app forward and paste `text` into it. On
+/// failure History is shown again.
+#[tauri::command]
+pub async fn paste_to_previous_app(app: AppHandle, text: String) -> Result<(), Error> {
+    let pasted = crate::pipeline::paste_keeping_clipboard(text, leave_history(&app)).await;
+    if pasted.is_err() {
+        desktop_shell::window::show(&app, "history");
+    }
+    pasted
+}
+
+fn hide_history(app: &AppHandle) -> Result<(), Error> {
+    if let Some(window) = app.get_webview_window("history") {
+        window
+            .hide()
+            .map_err(|e| format!("Failed to hide History: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Hide History and return once the previous app is really in front.
+#[cfg(target_os = "macos")]
+async fn leave_history(app: &AppHandle) -> Result<(), Error> {
+    use crate::platform::macos;
+
+    let (pid, name) = macos::previous_app().ok_or("There is no app to paste into")?;
+    hide_history(app)?;
+    app.run_on_main_thread(move || macos::activate(pid))
+        .map_err(|e| format!("Failed to activate {name}: {e}"))?;
+    for _ in 0..30 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        if macos::is_frontmost(pid) {
+            return Ok(());
+        }
+    }
+    Err(format!("{name} did not come to the front, so nothing was pasted").into())
+}
+
+/// Hide History and give the window manager time to move focus.
+#[cfg(not(target_os = "macos"))]
+async fn leave_history(app: &AppHandle) -> Result<(), Error> {
+    hide_history(app)?;
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    Ok(())
 }
 
 /// Open a URL in the system's default browser
@@ -41,22 +94,7 @@ pub async fn set_show_in_dock(app: AppHandle, show: bool) -> Result<(), Error> {
     crate::config::patch_config(serde_json::json!({ "general": { "show_in_dock": show } }))
         .map_err(|e| format!("Failed to save config: {}", e))?;
 
-    // Apply immediately on macOS
-    #[cfg(target_os = "macos")]
-    {
-        let policy = if show {
-            tauri::ActivationPolicy::Regular
-        } else {
-            tauri::ActivationPolicy::Accessory
-        };
-        app.set_activation_policy(policy)
-            .map_err(|e| format!("Failed to set activation policy: {}", e))?;
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app; // Suppress unused warning on non-macOS
-    }
+    desktop_shell::dock::show(&app, show);
 
     tracing::info!("Dock visibility set to: {}", show);
     Ok(())
@@ -65,11 +103,9 @@ pub async fn set_show_in_dock(app: AppHandle, show: bool) -> Result<(), Error> {
 /// Get current dock visibility setting
 #[tauri::command]
 pub fn get_show_in_dock() -> bool {
-    {
-        crate::config::get_config()
-            .map(|c| c.general.show_in_dock)
-            .unwrap_or(false)
-    }
+    crate::config::get_config()
+        .map(|c| c.general.show_in_dock)
+        .unwrap_or(false)
 }
 
 /// Set the audio input device and persist to config

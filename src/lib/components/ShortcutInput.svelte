@@ -1,383 +1,223 @@
 <script lang="ts">
   /**
-   * ShortcutInput - Key capture component for configuring keyboard shortcuts
+   * One key binding as a key cap: click to record, clear or reset on hover or focus.
    *
-   * Uses the unified keyboard_service in the Rust backend, which manages a
-   * single polling thread with modal capture/monitoring states. Entering
-   * capture mode is a single IPC call that atomically switches the mode,
-   * unregisters all shortcuts, and starts reporting key presses as capture
-   * events. Exiting capture mode re-registers everything from config.
-   *
-   * On Wayland, falls back to webview keyboard events since device_query
-   * doesn't work there (X11-only).
+   * Capture is a mode of the Rust keyboard service: entering it unregisters every
+   * shortcut and leaving it registers them again from config, so it is left on
+   * Escape, on blur, on unmount and when the window hides. Wayland has no key
+   * polling, so there the page reports the keys itself.
    */
-
   import { onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+  import { toast } from 'svelte-sonner';
+  import X from '@lucide/svelte/icons/x';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import {
     formatForDisplay,
     reportShortcutFailures,
     validateShortcut,
     type ShortcutConflict,
   } from '../stores/shortcuts.svelte';
-  import { Button } from '@poodle64/ui/button';
-  import X from '@lucide/svelte/icons/x';
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-
-  /** Debug logging — only active in development builds */
-  const debug = import.meta.env.DEV
-    ? (...args: unknown[]) => console.log('[ShortcutInput]', ...args)
-    : () => {};
 
   interface Props {
-    /** Current shortcut accelerator string */
+    /** Accelerator string; empty when unbound. */
     value: string;
-    /** Unique identifier for this shortcut (used to skip re-registration) */
-    shortcutId?: string;
-    /** Callback when shortcut changes (can be async) */
-    onchange?: (accelerator: string) => void | Promise<void>;
-    /** Callback when shortcut is cleared */
-    onclear?: () => void;
-    /** Placeholder text when no shortcut is set */
-    placeholder?: string;
-    /** Whether the input is disabled */
-    disabled?: boolean;
-    /** Default value for reset functionality */
+    /** The accessible name. */
+    label: string;
+    /** The backend's binding, empty when it binds none; undefined until known. */
     defaultValue?: string;
-    /** Callback when reset to default is clicked */
-    onreset?: () => void;
+    onchange: (accelerator: string) => void | Promise<void>;
+    onclear: () => void;
+    onreset: () => void;
   }
 
-  let {
-    value = '',
-    shortcutId,
-    onchange,
-    onclear,
-    placeholder = 'Click to record shortcut',
-    disabled = false,
-    defaultValue,
-    onreset,
-  }: Props = $props();
+  let { value, label, defaultValue, onchange, onclear, onreset }: Props = $props();
 
-  let isCapturing = $state(false);
-  let validationError = $state<string | null>(null);
+  let cap = $state<HTMLButtonElement>();
+  let capturing = $state(false);
   let pendingKeys = $state<string[]>([]);
-  let buttonRef = $state<HTMLButtonElement | null>(null);
-  /** Event listeners to clean up */
+  let invalid = $state(false);
+  let webviewMode = false;
   let unlisteners: UnlistenFn[] = [];
-  /** Whether using webview mode (Wayland) */
-  let webviewMode = $state(false);
+  /** Counts captures, so one cancelled while still starting undoes itself. */
+  let generation = 0;
 
-  /** Formatted display value for the current shortcut */
-  let displayValue = $derived(formatForDisplay(value));
+  const modified = $derived(defaultValue !== undefined && value !== defaultValue);
+  const MODIFIERS = ['Cmd', 'Ctrl', 'Alt', 'Shift', 'Super', 'Meta', 'Win'];
 
-  /** Whether the current value differs from the default */
-  let isModified = $derived(defaultValue !== undefined && value !== defaultValue);
-
-  /** Display string for currently pressed keys */
-  let pendingDisplay = $derived(pendingKeys.join(' + '));
-
-  // Clean up on destroy
-  onDestroy(async () => {
-    await cleanup();
-  });
-
-  /**
-   * Clean up event listeners and exit capture mode if active
-   */
-  async function cleanup(): Promise<void> {
-    for (const unlisten of unlisteners) {
-      unlisten();
-    }
+  function release() {
+    for (const unlisten of unlisteners) unlisten();
     unlisteners = [];
-
-    if (isCapturing) {
-      try {
-        await invoke('exit_capture_mode');
-      } catch {
-        // Ignore errors during cleanup
-      }
-    }
+    window.removeEventListener('keydown', onKeydown, true);
+    document.removeEventListener('visibilitychange', onVisibility);
   }
 
-  /**
-   * Start capturing keyboard input
-   *
-   * A single IPC call to enter_capture_mode handles everything:
-   * switching the mode, unregistering shortcuts, and starting capture.
-   */
-  async function startCapture(): Promise<void> {
-    if (disabled || isCapturing) return;
-
-    debug('Starting capture...');
-
-    isCapturing = true;
-    validationError = null;
-    pendingKeys = [];
-
-    try {
-      // Set up event listeners for capture events
-      const updateUnlisten = await listen<{
-        keys: string[];
-        accelerator: string;
-        isValid: boolean;
-      }>('key-capture-update', (event) => {
-        debug('Key update:', event.payload);
-        pendingKeys = event.payload.keys;
-
-        // Show validation error only if we have a non-modifier key and it's invalid
-        if (event.payload.accelerator && !event.payload.isValid) {
-          const hasNonModifier = event.payload.keys.some(
-            (k) => !['Cmd', 'Ctrl', 'Alt', 'Shift', 'Super', 'Meta', 'Win'].includes(k)
-          );
-          if (hasNonModifier) {
-            validationError = 'Invalid shortcut combination';
-          } else {
-            validationError = null;
-          }
-        } else {
-          validationError = null;
-        }
-      });
-      unlisteners.push(updateUnlisten);
-
-      const completeUnlisten = await listen<{
-        accelerator: string;
-        keys: string[];
-        isValid: boolean;
-      }>('key-capture-complete', async (event) => {
-        debug('Capture complete:', event.payload);
-
-        if (event.payload.isValid) {
-          const error = validateShortcut(event.payload.accelerator);
-          if (error) {
-            validationError = error;
-          } else {
-            // onchange saves to config; exit_capture_mode re-registers from config
-            await onchange?.(event.payload.accelerator);
-            validationError = null;
-          }
-        }
-
-        await stopCapture();
-      });
-      unlisteners.push(completeUnlisten);
-
-      // Enter capture mode — returns 'native' or 'webview'
-      const mode = await invoke<string>('enter_capture_mode');
-      webviewMode = mode === 'webview';
-      debug(`Capture started in ${mode} mode`);
-
-      // Focus button for visual feedback
-      buttonRef?.focus();
-    } catch (e) {
-      console.error('Failed to start capture:', e);
-      const errorMsg = String(e);
-
-      validationError = errorMsg.includes('Accessibility permission required')
-        ? 'Accessibility permission required: press Grant on the Overview page'
-        : `Failed to start capture: ${e}`;
-      await stopCapture();
-    }
-  }
-
-  /**
-   * Stop capturing and exit capture mode
-   *
-   * A single IPC call to exit_capture_mode handles everything:
-   * switching mode back, and re-registering all shortcuts from config.
-   */
-  async function stopCapture(): Promise<void> {
-    if (!isCapturing) return;
-
-    isCapturing = false;
-    pendingKeys = [];
-    webviewMode = false;
-
-    // Clean up listeners
-    for (const unlisten of unlisteners) {
-      unlisten();
-    }
-    unlisteners = [];
-
+  async function exit() {
     try {
       reportShortcutFailures(await invoke<ShortcutConflict[]>('exit_capture_mode'));
-    } catch (e) {
-      console.error('Failed to exit capture mode:', e);
+    } catch (error) {
+      console.error('Failed to leave capture mode:', error);
     }
   }
 
-  /**
-   * Cancel capture without applying changes
-   */
-  async function cancelCapture(): Promise<void> {
-    validationError = null;
-    await stopCapture();
+  async function stop() {
+    if (!capturing) return;
+    generation += 1;
+    capturing = false;
+    pendingKeys = [];
+    release();
+    await exit();
   }
 
-  /**
-   * Handle keyboard events
-   * - In webview mode (Wayland): report keys to backend
-   * - In native mode: only handle Escape to cancel
-   */
-  async function handleKeyDown(event: KeyboardEvent): Promise<void> {
-    if (!isCapturing) return;
+  function onVisibility() {
+    if (document.visibilityState === 'hidden') void stop();
+  }
 
-    // Escape cancels capture
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      await cancelCapture();
-      return;
-    }
+  async function start() {
+    if (capturing) return;
+    const mine = ++generation;
+    capturing = true;
+    // WebKit does not focus a clicked button, and without focus there is no blur.
+    cap?.focus();
+    invalid = false;
+    pendingKeys = [];
+    // Capture phase, so Escape is claimed before the window frame reads it.
+    window.addEventListener('keydown', onKeydown, true);
+    document.addEventListener('visibilitychange', onVisibility);
 
-    // In webview mode, report key events to backend
-    if (webviewMode) {
-      event.preventDefault();
-
-      // Ignore pure modifier keydowns (they're tracked separately)
-      const isModifier = ['Control', 'Shift', 'Alt', 'Meta'].includes(event.key);
-      if (isModifier) {
-        const modNames: string[] = [];
-        if (event.ctrlKey) modNames.push('Ctrl');
-        if (event.shiftKey) modNames.push('Shift');
-        if (event.altKey) modNames.push('Alt');
-        if (event.metaKey) modNames.push('Super');
-        pendingKeys = modNames;
+    try {
+      const listening = await Promise.all([
+        listen<{ keys: string[]; accelerator: string; isValid: boolean }>(
+          'key-capture-update',
+          ({ payload }) => {
+            pendingKeys = payload.keys;
+            invalid =
+              !!payload.accelerator &&
+              !payload.isValid &&
+              payload.keys.some((k) => !MODIFIERS.includes(k));
+          }
+        ),
+        listen<{ accelerator: string; isValid: boolean }>(
+          'key-capture-complete',
+          async ({ payload }) => {
+            if (payload.isValid) {
+              const problem = validateShortcut(payload.accelerator);
+              // Saved before capture mode is left, which registers from config.
+              if (problem) toast.error(problem);
+              else await onchange(payload.accelerator);
+            }
+            await stop();
+          }
+        ),
+      ]);
+      if (mine !== generation) {
+        for (const unlisten of listening) unlisten();
         return;
       }
-
-      try {
-        await invoke('report_key_event', {
-          key: event.key,
-          code: event.code,
-          ctrl: event.ctrlKey,
-          shift: event.shiftKey,
-          alt: event.altKey,
-          meta: event.metaKey,
-          eventType: 'keydown',
-        });
-      } catch (e) {
-        console.error('Failed to report key event:', e);
+      unlisteners = listening;
+      const mode = await invoke<string>('enter_capture_mode');
+      if (mine !== generation) {
+        await exit();
+        return;
       }
+      webviewMode = mode === 'webview';
+    } catch (error) {
+      toast.error('Could not record a shortcut', {
+        description: String(error).includes('Accessibility permission required')
+          ? 'Accessibility permission is required: press Grant at the top of this tab.'
+          : String(error),
+      });
+      await stop();
     }
   }
 
-  /**
-   * Handle blur event - stop capture when focus is lost
-   */
-  async function handleBlur(): Promise<void> {
-    if (isCapturing) {
-      debug('Blur - stopping capture');
-      await stopCapture();
+  async function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      await stop();
+      return;
+    }
+    if (!webviewMode) return;
+    event.preventDefault();
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) {
+      pendingKeys = [
+        event.ctrlKey && 'Ctrl',
+        event.shiftKey && 'Shift',
+        event.altKey && 'Alt',
+        event.metaKey && 'Super',
+      ].filter((k): k is string => !!k);
+      return;
+    }
+    try {
+      await invoke('report_key_event', {
+        key: event.key,
+        code: event.code,
+        ctrl: event.ctrlKey,
+        shift: event.shiftKey,
+        alt: event.altKey,
+        meta: event.metaKey,
+        eventType: 'keydown',
+      });
+    } catch (error) {
+      console.error('Failed to report key event:', error);
     }
   }
 
-  /**
-   * Clear the current shortcut
-   */
-  function handleClear(event: MouseEvent): void {
-    event.stopPropagation();
-    onclear?.();
-    validationError = null;
-  }
-
-  /**
-   * Reset to default value
-   */
-  function handleReset(event: MouseEvent): void {
-    event.stopPropagation();
-    onreset?.();
-    validationError = null;
-  }
+  onDestroy(() => void stop());
 </script>
 
-<div class="flex flex-wrap items-center gap-2">
-  <!-- Capture trigger button — bespoke keyboard-capture styling retained via class -->
+<span class="group relative inline-flex">
   <button
-    bind:this={buttonRef}
+    bind:this={cap}
     type="button"
-    class="shortcut-capture-btn"
-    class:capturing={isCapturing}
-    class:has-error={!!validationError}
-    onclick={startCapture}
-    onkeydown={handleKeyDown}
-    onblur={handleBlur}
-    {disabled}
+    aria-label={label}
+    class={[
+      'focus-visible:ring-ring h-7 min-w-9 rounded-md border px-2.5 font-mono text-xs whitespace-nowrap outline-none focus-visible:ring-2',
+      capturing
+        ? 'border-ring bg-muted text-primary italic'
+        : value
+          ? 'border-border-strong bg-muted border-b-2'
+          : 'border-border-strong text-muted-foreground border-dashed font-sans',
+      invalid && 'border-destructive text-destructive',
+    ]}
+    onclick={start}
+    onblur={stop}
   >
-    {#if isCapturing}
-      <span class="text-primary italic">
-        {#if pendingKeys.length > 0}
-          {pendingDisplay}
-        {:else}
-          Press keys...
-        {/if}
-      </span>
+    {#if capturing}
+      {pendingKeys.length > 0 ? pendingKeys.join(' + ') : 'Press keys…'}
     {:else if value}
-      <span class="font-mono tracking-wide">{displayValue}</span>
+      {formatForDisplay(value)}
     {:else}
-      <span class="text-muted-foreground">{placeholder}</span>
+      Record key…
     {/if}
   </button>
-
-  <div class="flex gap-1">
-    {#if value && !disabled}
-      <Button variant="ghost" size="icon" title="Clear shortcut" onclick={handleClear}>
-        <X />
-      </Button>
-    {/if}
-    {#if isModified && onreset && !disabled}
-      <Button variant="ghost" size="icon" title="Reset to default" onclick={handleReset}>
-        <RotateCcw />
-      </Button>
-    {/if}
-  </div>
-
-  {#if validationError}
-    <span class="w-full text-xs text-destructive">{validationError}</span>
+  {#if !capturing}
+    <span
+      class="absolute -top-2.5 -right-2 flex gap-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+    >
+      {#if modified}
+        <button
+          type="button"
+          class="bg-card border-border-strong hover:text-primary flex size-4.5 items-center justify-center rounded-full border"
+          aria-label="Reset {label} to default"
+          title="Reset to default"
+          onclick={onreset}
+        >
+          <RotateCcw class="size-2.5" />
+        </button>
+      {/if}
+      {#if value}
+        <button
+          type="button"
+          class="bg-card border-border-strong hover:text-destructive flex size-4.5 items-center justify-center rounded-full border"
+          aria-label="Clear {label}"
+          title="Clear shortcut"
+          onclick={onclear}
+        >
+          <X class="size-2.5" />
+        </button>
+      {/if}
+    </span>
   {/if}
-</div>
-
-<style>
-  .shortcut-capture-btn {
-    min-width: 180px;
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 8px);
-    background: color-mix(in srgb, var(--input) 30%, transparent);
-    color: var(--foreground);
-    font-family: inherit;
-    font-size: 0.875rem;
-    text-align: left;
-    cursor: pointer;
-    transition:
-      border-color 0.15s ease,
-      background 0.15s ease,
-      box-shadow 0.15s ease;
-    outline: none;
-  }
-
-  .shortcut-capture-btn:hover:not(:disabled) {
-    border-color: var(--ring);
-  }
-
-  .shortcut-capture-btn:focus-visible {
-    border-color: var(--ring);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
-  }
-
-  .shortcut-capture-btn.capturing {
-    border-color: var(--ring);
-    background: var(--muted);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
-  }
-
-  .shortcut-capture-btn.has-error {
-    border-color: var(--destructive);
-  }
-
-  .shortcut-capture-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-</style>
+</span>

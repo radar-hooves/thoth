@@ -19,8 +19,8 @@ importers:
         specifier: ^2026.12.2
         version: 2026.12.2
       '@poodle64/ui':
-        specifier: ^2026.12.22
-        version: 2026.12.24(@tauri-apps/api@2.13.0)(@tauri-apps/plugin-process@2.4.0)(@tauri-apps/plugin-updater@2.14.1)(bits-ui@2.24.3(@internationalized/date@3.12.4)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1))(formsnap@2.1.0(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3)))(mode-watcher@1.1.0(svelte@5.61.1))(svelte-sonner@1.2.3(svelte@5.61.1))(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3))
+        specifier: ^2026.12.30
+        version: 2026.12.30(@tauri-apps/api@2.13.0)(@tauri-apps/plugin-process@2.4.0)(@tauri-apps/plugin-updater@2.14.1)(bits-ui@2.24.3(@internationalized/date@3.12.4)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1))(formsnap@2.1.0(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3)))(mode-watcher@1.1.0(svelte@5.61.1))(svelte-sonner@1.2.3(svelte@5.61.1))(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3))
       '@tauri-apps/api':
         specifier: 2.13.0
         version: 2.13.0
@@ -431,8 +431,8 @@ packages:
     resolution: {integrity: sha512-ubuo+FXP8kMgbm2IpkwThPXE3uEzFnDkkC2E12BA/qmKx7CJs2gjir0/sG6nWehz5j5SKtDgbAfH2SXpwQW6xg==}
     hasBin: true
 
-  '@poodle64/ui@2026.12.24':
-    resolution: {integrity: sha512-plyU7CpqFsa9MIWlQQlr/N9jxIyPvHD7PDt1hFp7CFdvJAE8NVtfQOU+fqt0yTB2JQ9Z5MsOzaX2VmiiBTgtPA==}
+  '@poodle64/ui@2026.12.30':
+    resolution: {integrity: sha512-UCN/RZ6k7GtDDY8Ou9ZYEELyWL/x+miDIODQn9aCyUOfjwIcy8YV3e5wQ6/ncRdVkG8Ov+OX6ZGLnM8xuYtQAA==}
     hasBin: true
     peerDependencies:
       '@tauri-apps/api': ^2.0.0
@@ -2139,7 +2139,7 @@ snapshots:
 
   '@poodle64/design-tokens@2026.12.2': {}
 
-  '@poodle64/ui@2026.12.24(@tauri-apps/api@2.13.0)(@tauri-apps/plugin-process@2.4.0)(@tauri-apps/plugin-updater@2.14.1)(bits-ui@2.24.3(@internationalized/date@3.12.4)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1))(formsnap@2.1.0(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3)))(mode-watcher@1.1.0(svelte@5.61.1))(svelte-sonner@1.2.3(svelte@5.61.1))(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3))':
+  '@poodle64/ui@2026.12.30(@tauri-apps/api@2.13.0)(@tauri-apps/plugin-process@2.4.0)(@tauri-apps/plugin-updater@2.14.1)(bits-ui@2.24.3(@internationalized/date@3.12.4)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1))(formsnap@2.1.0(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3)))(mode-watcher@1.1.0(svelte@5.61.1))(svelte-sonner@1.2.3(svelte@5.61.1))(svelte@5.61.1)(sveltekit-superforms@3.1.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(jiti@2.7.0)))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4(jiti@2.7.0)))(@types/json-schema@7.0.15)(svelte@5.61.1)(typescript@6.0.3))':
     dependencies:
       '@cfworker/json-schema': 4.1.9
       '@grafana/faro-web-sdk': 2.18.0

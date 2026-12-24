@@ -14,7 +14,6 @@ use rusqlite::Connection;
 use std::sync::OnceLock;
 
 use crate::database::migrations::run_migrations;
-use crate::error::Error;
 
 /// The one connection, opened by [`initialise_database`].
 static CONNECTION: OnceLock<Mutex<Connection>> = OnceLock::new();
@@ -56,7 +55,7 @@ pub fn connection() -> Result<MutexGuard<'static, Connection>, DatabaseError> {
 
 /// Opens `thoth.db` in the data directory, migrates it and keeps the connection.
 ///
-/// Idempotent: the frontend's `init_database` and startup both call it.
+/// Idempotent.
 pub fn initialise_database() -> Result<(), DatabaseError> {
     if CONNECTION.get().is_some() {
         return Ok(());
@@ -84,21 +83,6 @@ pub fn initialise_database() -> Result<(), DatabaseError> {
     // A racing initialiser's connection is dropped; both migrated the same file.
     let _ = CONNECTION.set(Mutex::new(conn));
     Ok(())
-}
-
-// =============================================================================
-// Tauri Commands
-// =============================================================================
-
-/// Initialises the database. Call this on application startup.
-#[tauri::command]
-pub async fn init_database() -> Result<(), Error> {
-    initialise_database()
-        .map_err(|e| {
-            tracing::error!("Failed to initialise database: {}", e);
-            format!("Failed to initialise database: {}", e)
-        })
-        .map_err(Into::into)
 }
 
 // =============================================================================

@@ -4,6 +4,9 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
+const { emit } = vi.hoisted(() => ({ emit: vi.fn(async () => {}) }));
+vi.mock('@tauri-apps/api/event', () => ({ emit }));
+
 const BACKEND_CONFIG = {
   version: 1,
   audio: {
@@ -148,5 +151,26 @@ describe('configStore.save', () => {
     configStore.updateEnhancement('apiKey', 'typed-but-unsaved');
     await configStore.save();
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('configStore.save', () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    emit.mockClear();
+    vi.resetModules();
+  });
+
+  it('tells the other window only when it sent a patch', async () => {
+    invoke.mockResolvedValueOnce(structuredClone(BACKEND_CONFIG));
+    const { configStore } = await import('./config.svelte');
+    await configStore.load();
+
+    await configStore.save();
+    expect(emit).not.toHaveBeenCalled();
+
+    configStore.updateGeneral('showInDock', false);
+    await configStore.save();
+    expect(emit).toHaveBeenCalledExactlyOnceWith('config-saved');
   });
 });

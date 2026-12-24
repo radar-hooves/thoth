@@ -1,4 +1,4 @@
-//! The webview's door onto the config: the same four operations as the typed
+//! The webview's door onto the config: the same three operations as the typed
 //! functions in the parent module, returning camelCase JSON. Rust callers use
 //! the typed functions; only the webview goes through these.
 
@@ -24,9 +24,4 @@ pub fn get_default_config() -> Result<serde_json::Value, Error> {
 #[tauri::command]
 pub fn patch_config(patch: serde_json::Value) -> Result<serde_json::Value, Error> {
     camelised(&super::patch_config(patch)?)
-}
-
-#[tauri::command]
-pub async fn reset_config() -> Result<serde_json::Value, Error> {
-    camelised(&super::reset_config().await?)
 }

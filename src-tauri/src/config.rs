@@ -56,7 +56,7 @@ impl Default for IntegrationsConfig {
 }
 
 /// Word-list publishing configuration (WebDAV). Off by default: a user who
-/// never opens the Integrations pane keeps the purely local built-in lists.
+/// never sets up word-list sync keeps the purely local built-in lists.
 ///
 /// The password never lives in config.json — `publish` holds it in a
 /// dedicated owner-only file, the same pattern as the control-API token.
@@ -368,6 +368,8 @@ pub struct ShortcutConfig {
     pub copy_last: Option<String>,
     /// Toggle AI enhancement on/off shortcut (unbound by default)
     pub toggle_enhancement: Option<String>,
+    /// Show the History window
+    pub open_history: Option<String>,
     /// How a recording ends: on a second press, or by itself on silence.
     pub recording_mode: RecordingMode,
     /// Seconds of silence that end a hands-free recording.
@@ -414,6 +416,7 @@ impl Default for ShortcutConfig {
             toggle_recording_alt: Some("CommandOrControl+Shift+Space".to_string()),
             copy_last: Some("F14".to_string()),
             toggle_enhancement: None,
+            open_history: Some("CommandOrControl+Shift+H".to_string()),
             recording_mode: RecordingMode::default(),
             hands_free_silence_secs: default_hands_free_silence_secs(),
         }
@@ -492,6 +495,27 @@ pub enum IndicatorStyle {
     Pill,
 }
 
+/// Light or dark, for every window
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    System,
+    Light,
+    #[default]
+    Dark,
+}
+
+impl Appearance {
+    /// The window theme to apply; `None` follows the system.
+    pub fn theme(self) -> Option<tauri::Theme> {
+        match self {
+            Appearance::System => None,
+            Appearance::Light => Some(tauri::Theme::Light),
+            Appearance::Dark => Some(tauri::Theme::Dark),
+        }
+    }
+}
+
 /// General application settings
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -512,6 +536,7 @@ pub struct GeneralConfig {
     /// button is shown instead. macOS uses native traffic lights regardless.
     #[serde(default = "default_true")]
     pub window_decorations: bool,
+    pub appearance: Appearance,
     /// App version recorded on the most recent run.
     ///
     /// `None` only on a genuinely fresh install, which is how the first launch
@@ -540,6 +565,7 @@ impl Default for GeneralConfig {
             show_recording_indicator: true,
             indicator_style: IndicatorStyle::default(),
             window_decorations: true,
+            appearance: Appearance::default(),
             last_run_version: None,
             whats_new_seen_version: None,
         }
@@ -1006,31 +1032,6 @@ pub fn record_whats_new_seen(version: &str) -> Result<(), Error> {
     save_to_disk(&cached).map_err(Into::into)
 }
 
-/// Reset configuration to defaults
-///
-/// Resets all settings to their default values and persists to disk.
-pub async fn reset_config() -> Result<Config, Error> {
-    let default_config = Config::default();
-
-    // Save to disk
-    save_to_disk(&default_config)?;
-
-    // Update cached config
-    let mut cached = get_config_instance().write();
-    *cached = default_config.clone();
-
-    tracing::info!("Configuration reset to defaults");
-    Ok(default_config)
-}
-
-/// Get the configuration file path
-///
-/// Returns the path to the config file for debugging or user information.
-#[tauri::command]
-pub fn get_config_path_cmd() -> String {
-    get_config_path().to_string_lossy().to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1127,6 +1128,10 @@ mod tests {
         );
         assert_eq!(shortcuts.copy_last, Some("F14".to_string()));
         assert_eq!(shortcuts.toggle_enhancement, None);
+        assert_eq!(
+            shortcuts.open_history,
+            Some("CommandOrControl+Shift+H".to_string())
+        );
         assert_eq!(shortcuts.recording_mode, RecordingMode::Toggle);
     }
 
@@ -1195,6 +1200,7 @@ mod tests {
             defaults.toggle_recording.clone(),
             defaults.toggle_recording_alt.clone().unwrap_or_default(),
             defaults.copy_last.clone().unwrap_or_default(),
+            defaults.open_history.clone().unwrap_or_default(),
         ];
 
         for value in real_values.iter().filter(|v| !v.is_empty()) {
@@ -1325,6 +1331,14 @@ mod tests {
                  update it to match."
             );
         }
+    }
+
+    #[test]
+    fn appearance_defaults_to_dark_and_reads_lowercase() {
+        let general: GeneralConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(general.appearance, Appearance::Dark);
+        let general: GeneralConfig = serde_json::from_str(r#"{"appearance": "system"}"#).unwrap();
+        assert_eq!(general.appearance, Appearance::System);
     }
 
     #[test]
@@ -1500,6 +1514,7 @@ mod tests {
                 toggle_recording_alt: None,
                 copy_last: None,
                 toggle_enhancement: None,
+                open_history: None,
                 recording_mode: RecordingMode::HandsFree,
                 hands_free_silence_secs: 3.5,
             },
@@ -1520,6 +1535,7 @@ mod tests {
                 show_recording_indicator: true,
                 indicator_style: IndicatorStyle::CursorDot,
                 window_decorations: true,
+                appearance: Appearance::Light,
                 last_run_version: None,
                 whats_new_seen_version: Some("2026.6.6".to_string()),
             },
@@ -2090,6 +2106,7 @@ mod tests {
                 toggle_recording_alt: Some("F10".into()),
                 copy_last: Some("F11".into()),
                 toggle_enhancement: Some("F12".into()),
+                open_history: Some("F9".into()),
                 recording_mode: RecordingMode::TapOrHold,
                 hands_free_silence_secs: 4.5,
             },
@@ -2110,6 +2127,7 @@ mod tests {
                 show_recording_indicator: false,
                 indicator_style: IndicatorStyle::Pill,
                 window_decorations: false,
+                appearance: Appearance::System,
                 last_run_version: Some("1.2.3".into()),
                 whats_new_seen_version: Some("1.2.2".into()),
             },

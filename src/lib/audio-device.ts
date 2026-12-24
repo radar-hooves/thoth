@@ -1,4 +1,4 @@
-/** What the Input Device pane shows, resolved from the saved choice and the devices present. */
+/** What the Microphone group shows, resolved from the saved choice and the devices present. */
 
 import type { AudioDevice } from './stores/settings.svelte';
 
@@ -26,7 +26,7 @@ export function friendlyNameFromId(id: string): string | null {
   return names.at(-1) ?? null;
 }
 
-/** What the pane says. Names come from the backend's resolution; only a missing device's name is read from its id. */
+/** What the group says. Names come from the backend's resolution; only a missing device's name is read from its id. */
 export function bannerText(r: InputResolution, savedId: string | null): { title: string; detail: string; ok: boolean } {
   if (!r.active) {
     return {

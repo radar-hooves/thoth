@@ -39,6 +39,10 @@ export interface PipelineResult {
   error: string | null;
   /** ID of the saved transcription record */
   transcriptionId: string | null;
+  transcriptionModelName?: string | null;
+  transcriptionDurationSeconds?: number | null;
+  enhancementModelName?: string | null;
+  enhancementDurationSeconds?: number | null;
 }
 
 /** Progress event from the backend */
@@ -60,17 +64,12 @@ function createPipelineStore() {
   let state = $state<PipelineState>('idle');
   let message = $state<string>('');
   let isRunning = $state<boolean>(false);
-  let lastResult = $state<PipelineResult | null>(null);
-  let error = $state<string | null>(null);
-  let audioPath = $state<string | null>(null);
   let recordingStartTime = $state<number | null>(null);
   let recordingDuration = $state<number>(0);
 
   // Event listeners
   let unlisteners: UnlistenFn[] = [];
   let isInitialised = false;
-
-  let isToggling = false;
 
   /**
    * Initialise the pipeline store and set up event listeners
@@ -127,16 +126,6 @@ function createPipelineStore() {
       }
     });
     unlisteners.push(progressUnlisten);
-
-    // Completion events: store the result payload only.
-    // State is owned by recording-state; pipeline-complete must not set it.
-    // The Rust side emits recording-state after emitting pipeline-complete, so
-    // the authoritative state update always follows the result delivery.
-    const completeUnlisten = await listen<PipelineResult>('pipeline-complete', (event) => {
-      debug(' pipeline-complete result received');
-      lastResult = event.payload;
-    });
-    unlisteners.push(completeUnlisten);
 
     // Listen for cancellation events
     const cancelUnlisten = await listen('pipeline-cancelled', () => {
@@ -244,62 +233,6 @@ function createPipelineStore() {
   }
 
   /**
-   * Toggle recording from a button in a window (the record key goes through
-   * Rust's `pipeline::hotkey_toggle` instead).
-   *
-   * Start-vs-stop is decided by `pipeline_toggle_recording` in Rust, which
-   * reads `is_recording()` — the single source of truth.  The frontend does NOT
-   * branch on `state` here; it updates display from the returned outcome.
-   */
-  async function toggleRecording(): Promise<{ success: boolean; result?: PipelineResult; error?: string }> {
-    if (isToggling) {
-      debug(' Toggle already in progress, ignoring');
-      return { success: false, error: 'Toggle already in progress' };
-    }
-    isToggling = true;
-
-    try {
-      debug(' toggleRecording: calling pipeline_toggle_recording (Rust authority)');
-
-      type ToggleOutcome = { action: 'started'; path: string } | { action: 'stopped' } | { action: 'ignored' };
-
-      let outcome: ToggleOutcome;
-      try {
-        // No config: Rust uses the saved settings, its one definition of them.
-        outcome = await invoke<ToggleOutcome>('pipeline_toggle_recording');
-      } catch (e) {
-        const errorMsg = `${e}`;
-        debug(' pipeline_toggle_recording error:', errorMsg);
-        error = errorMsg;
-        state = 'failed';
-        invoke('hide_recording_indicator').catch(() => {});
-        return { success: false, error: errorMsg };
-      }
-
-      if (outcome.action === 'ignored') {
-        // A key-up with nothing running. Ordinary, not a failure.
-        debug(' Rust decided: nothing to stop');
-      } else if (outcome.action === 'started') {
-        debug(' Rust decided: START, path:', outcome.path);
-        // State is owned by the recording-state event emitted by Rust.
-        // Set only local non-state fields here.
-        error = null;
-        lastResult = null;
-        audioPath = outcome.path;
-      } else {
-        debug(' Rust decided: STOP — recording-state event will update state');
-        // BONG already played by Rust; indicator hidden by pipeline_stop_and_process.
-        // State is owned by the recording-state Transcribing event emitted before
-        // the detached task is spawned.
-      }
-
-      return { success: true };
-    } finally {
-      isToggling = false;
-    }
-  }
-
-  /**
    * Cancel the current pipeline execution
    */
   async function cancel(): Promise<{ success: boolean; error?: string }> {
@@ -327,18 +260,6 @@ function createPipelineStore() {
   }
 
   /**
-   * Reset the pipeline state (after viewing result)
-   */
-  function reset(): void {
-    if (!isRunning) {
-      state = 'idle';
-      message = '';
-      error = null;
-      recordingDuration = 0;
-    }
-  }
-
-  /**
    * Transcribe an imported audio file (any audio, or the audio track of a video)
    */
   async function transcribeFile(filePath: string): Promise<{ success: boolean; result?: PipelineResult; error?: string }> {
@@ -347,8 +268,6 @@ function createPipelineStore() {
       return { success: false, error: 'Pipeline is already running' };
     }
 
-    error = null;
-    lastResult = null;
     isRunning = true;
 
     try {
@@ -356,14 +275,11 @@ function createPipelineStore() {
       // Rust applies the saved settings and never pastes or submits a file's text.
       const result = await invoke<PipelineResult>('pipeline_transcribe_file', { filePath });
 
-      lastResult = result;
-
       if (result.success) {
         state = 'completed';
         return { success: true, result };
       } else {
         state = 'failed';
-        error = result.error ?? 'Unknown error';
         return { success: false, error: result.error ?? 'Unknown error' };
       }
     } catch (e) {
@@ -375,36 +291,11 @@ function createPipelineStore() {
         return { success: false, error: errorMsg };
       }
       console.error('[Pipeline] Exception in transcribeFile:', errorMsg);
-      error = errorMsg;
       state = 'failed';
       return { success: false, error: errorMsg };
     } finally {
       isRunning = false;
     }
-  }
-
-  /**
-   * Force reset the pipeline state (for recovery from stuck states)
-   * This should only be called when the pipeline is known to be stuck
-   */
-  async function forceReset(): Promise<void> {
-    debug(' Force reset called');
-    try {
-      // Cancel any running pipeline on the backend
-      await invoke('pipeline_cancel');
-    } catch (e) {
-      console.warn('[Pipeline] Failed to cancel backend pipeline:', e);
-    }
-    // Reset all frontend state
-    state = 'idle';
-    message = '';
-    error = null;
-    isRunning = false;
-    lastResult = null;
-    audioPath = null;
-    recordingStartTime = null;
-    recordingDuration = 0;
-    debug(' Force reset complete');
   }
 
   /**
@@ -430,33 +321,14 @@ function createPipelineStore() {
   }
 
   return {
-    // Reactive state (getters)
-    get state() {
-      return state;
-    },
     get message() {
       return message;
-    },
-    get isRunning() {
-      return isRunning;
     },
     get isRecording() {
       return state === 'recording';
     },
     get isProcessing() {
       return state === 'converting' || state === 'transcribing' || state === 'filtering' || state === 'enhancing' || state === 'outputting';
-    },
-    get lastResult() {
-      return lastResult;
-    },
-    get error() {
-      return error;
-    },
-    get audioPath() {
-      return audioPath;
-    },
-    get recordingDuration() {
-      return recordingDuration;
     },
     get formattedDuration() {
       return formatDuration(recordingDuration);
@@ -465,11 +337,8 @@ function createPipelineStore() {
     // Actions
     initialise,
     cleanup,
-    toggleRecording,
     transcribeFile,
     cancel,
-    reset,
-    forceReset,
   };
 }
 

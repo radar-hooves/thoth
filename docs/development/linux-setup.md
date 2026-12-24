@@ -62,7 +62,7 @@ A packaged `.deb` declares these; if you run a raw binary, install them yourself
   | GNOME (Wayland) | `dotool` or `ydotool` | Mutter does not implement it either, and GNOME has no equivalent of its own; both of these go through `/dev/uinput` instead |
   | X11 | `xdotool` | Talks XTEST, which is X11-only |
 
-  `dotool` and `ydotool` work under any compositor and are the fallback everywhere, at the cost of `/dev/uinput` permissions. Thoth tries them in this order automatically; Settings → Recording → Typing Tool pins one if the automatic choice behaves badly on your setup.
+  `dotool` and `ydotool` work under any compositor and are the fallback everywhere, at the cost of `/dev/uinput` permissions. Thoth tries them in this order automatically; Settings → App → Advanced → Typing tool pins one if the automatic choice behaves badly on your setup.
 - `xdg-utils` — opens external links and settings panels (`xdg-open`).
 - `libayatana-appindicator3-1` — the system tray icon (the modern AppIndicator runtime).
 
