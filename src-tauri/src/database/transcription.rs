@@ -467,6 +467,20 @@ fn list_transcriptions_with_conn(
     Ok(transcriptions)
 }
 
+/// The text of the newest transcription that has any.
+pub fn latest_text() -> Result<Option<String>, DatabaseError> {
+    let conn = connection()?;
+    latest_text_with_conn(&conn)
+}
+
+fn latest_text_with_conn(conn: &rusqlite::Connection) -> Result<Option<String>, DatabaseError> {
+    let mut stmt = conn.prepare(
+        "SELECT text FROM transcriptions WHERE TRIM(text) <> '' ORDER BY created_at DESC LIMIT 1",
+    )?;
+    let mut rows = stmt.query_map([], |row| row.get(0))?;
+    Ok(rows.next().transpose()?)
+}
+
 /// Searches transcriptions using LIKE pattern matching on the text field.
 pub fn search_transcriptions(
     query: &str,
@@ -744,6 +758,24 @@ mod tests {
             rusqlite::params![id, "test", created_at, None::<&str>],
         )
         .expect("insert row");
+    }
+
+    #[test]
+    fn latest_text_skips_a_newer_row_with_no_words() {
+        let conn = make_test_db();
+        assert_eq!(latest_text_with_conn(&conn).unwrap(), None);
+        insert_row_at(&conn, "older", "2024-01-01T00:00:00Z");
+        conn.execute(
+            "INSERT INTO transcriptions (id, text, created_at, is_enhanced) \
+             VALUES ('empty', '', '2024-01-02T00:00:00Z', 0)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(
+            latest_text_with_conn(&conn).unwrap().as_deref(),
+            Some("test")
+        );
     }
 
     // -------------------------------------------------------------------------

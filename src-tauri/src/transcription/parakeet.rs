@@ -172,7 +172,7 @@ impl TranscriptionService {
             rtf
         );
 
-        tracing::info!("Transcription result: '{}' ({} chars)", text, text.len());
+        tracing::info!("Transcription result: {} chars", text.len());
 
         Ok(text)
     }

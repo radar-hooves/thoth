@@ -465,6 +465,8 @@ pub fn run() {
             // for both lists; off, the loop only checks the config each wake.
             external_dictionary::spawn_sync_loop();
 
+            report_damaged_word_list(app.handle().clone());
+
             audio::watch::start();
 
             // Re-warm the model after wake-from-sleep (CoreML cache eviction)
@@ -620,6 +622,25 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| desktop_shell::window::on_run_event(app, "main", &event));
+}
+
+/// Say once, at startup, that a word-list file is damaged.
+fn report_damaged_word_list(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        // The indicator page has to be loaded to show it.
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        if let Err(fault) = publish::capture_local() {
+            let summary = fault.split(" (").next().unwrap_or_default();
+            recording_indicator::notify(
+                &app,
+                recording_indicator::Notice {
+                    title: "Word list damaged".to_string(),
+                    detail: format!("{}.", summary.trim_end_matches('.')),
+                    cause: Some(fault),
+                },
+            );
+        }
+    });
 }
 
 #[cfg(test)]

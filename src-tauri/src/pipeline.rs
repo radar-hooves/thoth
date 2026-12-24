@@ -11,16 +11,17 @@
 use crate::TELEMETRY_TARGET;
 use crate::canonical;
 use crate::clipboard;
-use crate::database;
+use crate::database::{self, DatabaseError};
 use crate::enhancement;
 use crate::error::Error;
+use crate::recording_indicator::{self, Notice};
 use crate::transcription;
 use crate::transcription::live::Commit;
 use crate::tray;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Runtime};
 use tracing::Instrument;
 
 /// Pipeline execution state
@@ -210,35 +211,151 @@ static IMPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
 const NO_SPEECH_ERROR: &str = "Transcription produced no text";
 
 /// Returns true when the pipeline error string indicates a silent recording rather
-/// than a genuine failure. Used to suppress error UI and silently delete orphan WAVs.
+/// than a genuine failure.
 fn is_no_speech_error(e: &str) -> bool {
     e == NO_SPEECH_ERROR
 }
 
-/// Deletes `audio_path` when `result` is the no-speech sentinel.
-///
-/// Returns `true` if the file was discarded (caller should suppress error UI),
-/// `false` if the result was either success or a genuine error (caller handles
-/// normally). Both the recording-path arm and the import-path arm delegate here
-/// so the discard decision is tested once in one place.
-fn discard_silent_wav(result: &Result<PipelineResult, String>, audio_path: &str) -> bool {
-    let Err(e) = result else { return false };
-    if !is_no_speech_error(e) {
-        return false;
+/// An empty result from a recording this long or longer is worth a notice.
+const EMPTY_NOTICE_MIN_SECS: f64 = 3.0;
+
+/// Deal with a recording that produced no text: one holding speech is kept and
+/// listed in History with no words, one without is deleted.
+async fn settle_empty_recording<R: Runtime>(app: &AppHandle<R>, audio_path: &str) {
+    let duration = get_audio_duration(audio_path);
+    let path = PathBuf::from(audio_path);
+    // A file that cannot be judged is kept.
+    let heard_speech =
+        tokio::task::spawn_blocking(move || crate::audio::speech_gate::heard_speech_in(&path))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(true);
+    let long = duration.is_some_and(|secs| secs >= EMPTY_NOTICE_MIN_SECS);
+    let notice = |title: &str, detail: &str, cause: Option<String>| Notice {
+        title: title.to_string(),
+        detail: detail.to_string(),
+        cause,
+    };
+
+    let notice = if heard_speech {
+        tracing::info!("Pipeline: No text from a recording with speech, keeping it");
+        tracing::info!(target: TELEMETRY_TARGET, event = "recording_empty_kept", "recording_empty_kept");
+        let model = get_transcription_model_name();
+        match save_to_history(
+            "",
+            "",
+            duration,
+            audio_path,
+            false,
+            None,
+            model.as_deref(),
+            None,
+            None,
+            None,
+        ) {
+            Ok(_) => long.then(|| {
+                notice(
+                    "No words came back",
+                    "Kept in History. Select it and press Redo.",
+                    None,
+                )
+            }),
+            Err(e) => Some(notice(
+                "No words came back",
+                "The recording could not be added to History.",
+                Some(e.to_string()),
+            )),
+        }
+    } else {
+        delete_silent_wav(audio_path);
+        long.then(|| notice("No speech heard", "Check your microphone.", None))
+    };
+
+    if let Some(notice) = notice {
+        recording_indicator::notify(app, notice);
     }
-    tracing::info!(
-        "Pipeline: Silent recording, deleting orphan WAV: {}",
-        audio_path
-    );
+}
+
+/// Delete a WAV that holds nothing to transcribe.
+fn delete_silent_wav(audio_path: &str) {
+    tracing::info!("Pipeline: Silent recording, deleting WAV: {}", audio_path);
     tracing::info!(target: TELEMETRY_TARGET, event = "recording_silent_dropped", "recording_silent_dropped");
-    if let Err(del_err) = std::fs::remove_file(audio_path) {
+    if let Err(e) = std::fs::remove_file(audio_path) {
         tracing::warn!(
             "Pipeline: Failed to delete silent WAV {}: {}",
             audio_path,
-            del_err
+            e
         );
     }
-    true
+}
+
+/// The key that pastes, as the user reads it.
+const PASTE_KEY: &str = if cfg!(target_os = "macos") {
+    "\u{2318}V"
+} else {
+    "Ctrl+V"
+};
+
+/// How the text failed to reach the cursor.
+#[derive(Debug)]
+enum InsertFailure {
+    Paste(String),
+    Typing(String),
+    /// The input method did not say whether it inserted.
+    Unconfirmed,
+}
+
+/// The one notice for a dictation's output and history save, if either failed.
+fn output_notice(failure: Option<&InsertFailure>, save_error: Option<&str>) -> Option<Notice> {
+    let saved = save_error.is_none();
+    let (title, detail, insert_error) = match failure {
+        None if saved => return None,
+        None => (
+            "Not saved to History",
+            "This dictation could not be saved.".to_string(),
+            None,
+        ),
+        Some(InsertFailure::Paste(e)) => (
+            "Could not paste",
+            if saved {
+                format!("Press {PASTE_KEY}, or copy your words from History.")
+            } else {
+                format!("Not in History either. Press {PASTE_KEY} to paste.")
+            },
+            Some(e.as_str()),
+        ),
+        Some(InsertFailure::Typing(e)) => (
+            "Could not type your words",
+            if saved {
+                "They are in History.".to_string()
+            } else {
+                "They could not be saved to History either.".to_string()
+            },
+            Some(e.as_str()),
+        ),
+        Some(InsertFailure::Unconfirmed) => (
+            "Paste not confirmed",
+            format!("If your words are missing, press {PASTE_KEY}."),
+            None,
+        ),
+    };
+    let causes: Vec<&str> = [insert_error, save_error].into_iter().flatten().collect();
+    Some(Notice {
+        title: title.to_string(),
+        detail,
+        cause: (!causes.is_empty()).then(|| causes.join("; ")),
+    })
+}
+
+fn report_output<R: Runtime>(
+    app: &AppHandle<R>,
+    failure: Option<&InsertFailure>,
+    save_error: Option<&str>,
+) {
+    if let Some(notice) = output_notice(failure, save_error) {
+        recording_indicator::notify(app, notice);
+    }
 }
 
 /// Serialises clipboard-save → paste → clipboard-restore across concurrent
@@ -602,8 +719,8 @@ pub async fn pipeline_stop_and_process(
                         tracing::error!("Pipeline: Failed to emit pipeline-complete: {}", e);
                     }
                 }
-                Err(_) if discard_silent_wav(&result, &audio_path) => {
-                    // Silent recording suppressed — discard_silent_wav already deleted the WAV.
+                Err(e) if is_no_speech_error(e) => {
+                    settle_empty_recording(&app, &audio_path).await;
                 }
                 Err(e) => {
                     tracing::error!("Pipeline: Processing failed: {}", e);
@@ -898,11 +1015,7 @@ async fn run_transcription_pipeline(
     }
     crate::telemetry_metrics::sample("transcription_complete");
 
-    tracing::info!(
-        "Pipeline: Transcribed {} characters: '{}'",
-        raw_text.len(),
-        raw_text.chars().take(100).collect::<String>()
-    );
+    tracing::info!("Pipeline: Transcribed {} characters", raw_text.len());
 
     // 2. Apply filtering
     let mut text = raw_text.clone();
@@ -1067,6 +1180,8 @@ async fn process_audio(
     );
     emit_progress(app, PipelineState::Outputting, "Outputting text...");
 
+    let mut failure: Option<InsertFailure> = None;
+
     // Serialise clipboard-save → paste → clipboard-restore across concurrent
     // detached process_audio tasks. Without this, two overlapping recordings
     // can race the system clipboard and corrupt the restored content.
@@ -1113,7 +1228,6 @@ async fn process_audio(
             }
         }
 
-        let mut insertion_failed = false;
         if inserted_by_input_method {
             tracing::info!(
                 target: TELEMETRY_TARGET,
@@ -1135,17 +1249,9 @@ async fn process_audio(
                 ok = false,
                 "insertion_complete"
             );
-            insertion_failed = true;
+            failure = Some(InsertFailure::Unconfirmed);
             if let Err(e) = clipboard::copy_transcription(app, &insert_text) {
                 tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
-            }
-            let paste_key = "Cmd+V";
-            let advisory = format!(
-                "Thoth could not confirm the transcription reached your cursor.\n\nIf it is \
-                 not there, it is on your clipboard — press {paste_key} to paste it."
-            );
-            if let Err(emit_err) = app.emit("text-insertion-failed", advisory) {
-                tracing::warn!("Failed to emit text-insertion-failed event: {emit_err}");
             }
             span.record("insertion_method", "input_method");
             span.record("insertion_ok", false);
@@ -1172,24 +1278,13 @@ async fn process_audio(
                     ok = false,
                     "insertion_complete"
                 );
-                insertion_failed = true;
-                // Surface the failure instead of leaving it in the log only. The
-                // transcription itself succeeded and is still saved to history,
-                // so this is deliberately not a `PipelineState::Failed` — only a
-                // toast telling the user the text did not reach their cursor and
-                // (on the clipboard route) that it is still on the clipboard.
-                let advisory = if config.insertion_method == "typing" {
-                    format!("Thoth could not type the transcription: {e}")
+                // The transcription itself succeeded and is still saved to
+                // history, so this is deliberately not a `PipelineState::Failed`.
+                failure = Some(if config.insertion_method == "typing" {
+                    InsertFailure::Typing(e.to_string())
                 } else {
-                    let paste_key = if cfg!(windows) { "Ctrl+V" } else { "Cmd+V" };
-                    format!(
-                        "Thoth could not paste the transcription: {e}\n\nThe text has been left \
-                         on your clipboard — press {paste_key} to paste it manually."
-                    )
-                };
-                if let Err(emit_err) = app.emit("text-insertion-failed", advisory) {
-                    tracing::warn!("Failed to emit text-insertion-failed event: {emit_err}");
-                }
+                    InsertFailure::Paste(e.to_string())
+                });
             } else {
                 tracing::debug!("Pipeline: Pasted text successfully");
                 tracing::info!(
@@ -1207,7 +1302,7 @@ async fn process_audio(
                 }
             }
             span.record("insertion_method", config.insertion_method.as_str());
-            span.record("insertion_ok", !insertion_failed);
+            span.record("insertion_ok", failure.is_none());
         }
 
         // Restore the user's original clipboard after paste completes.
@@ -1221,9 +1316,9 @@ async fn process_audio(
         // content and leave the user with neither the pasted text nor anything
         // to paste manually — the transcription would only be recoverable from
         // history. Keeping it on the clipboard makes a failed auto-paste
-        // recoverable with a manual Cmd+V, at the cost of not restoring the
-        // previous clipboard in that one case; the toast above says so.
-        if insertion_failed {
+        // recoverable with a manual paste, at the cost of not restoring the
+        // previous clipboard in that one case; the notice below says so.
+        if failure.is_some() {
             tracing::warn!(
                 "Pipeline: Skipping clipboard restore — text insertion failed; leaving the \
                  transcription on the clipboard so it can be pasted manually"
@@ -1242,7 +1337,7 @@ async fn process_audio(
 
     // 5. Save to history
     tracing::info!("Pipeline: Saving to history...");
-    let transcription_id = save_to_history(
+    let saved = save_to_history(
         &output.text,
         &output.raw_text,
         duration_seconds,
@@ -1258,7 +1353,9 @@ async fn process_audio(
         output.enhancement_model_name.as_deref(),
         output.enhancement_duration_seconds,
     );
-    tracing::info!("Pipeline: Saved to history, id={:?}", transcription_id);
+    let save_error = saved.as_ref().err().map(ToString::to_string);
+    let transcription_id = saved.ok();
+    report_output(app, failure.as_ref(), save_error.as_deref());
 
     // Update tray with latest transcription
     tray::set_last_transcription(app, Some(output.text.clone()));
@@ -1309,7 +1406,7 @@ fn save_to_history(
     transcription_duration_seconds: Option<f64>,
     enhancement_model_name: Option<&str>,
     enhancement_duration_seconds: Option<f64>,
-) -> Option<String> {
+) -> Result<String, DatabaseError> {
     let transcription = database::transcription::Transcription::with_details(
         text.to_string(),
         stored_raw_text(text, raw_text),
@@ -1323,16 +1420,10 @@ fn save_to_history(
         enhancement_duration_seconds,
     );
 
-    match database::transcription::create_transcription(&transcription) {
-        Ok(()) => {
-            tracing::info!("Pipeline: Saved transcription {}", transcription.id);
-            Some(transcription.id)
-        }
-        Err(e) => {
-            tracing::warn!("Pipeline: Failed to save transcription: {}", e);
-            None
-        }
-    }
+    database::transcription::create_transcription(&transcription)
+        .inspect_err(|e| tracing::warn!("Pipeline: Failed to save transcription: {}", e))?;
+    tracing::info!("Pipeline: Saved transcription {}", transcription.id);
+    Ok(transcription.id)
 }
 
 /// Get the name of the currently active transcription model.
@@ -1447,9 +1538,8 @@ pub async fn pipeline_transcribe_file(
                     tracing::error!("Pipeline: Failed to emit pipeline-complete: {}", e);
                 }
             }
-            Err(_) if discard_silent_wav(&result, &wav_path) => {
-                // Silent import suppressed — discard_silent_wav already deleted the WAV.
-            }
+            // Only the converted copy: the user's file is untouched.
+            Err(e) if is_no_speech_error(e) => delete_silent_wav(&wav_path),
             Err(e) => {
                 tracing::error!("Pipeline: File transcription failed: {}", e);
                 emit_progress(&app, PipelineState::Failed, e);
@@ -1718,6 +1808,7 @@ fn emit_recording_state(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recording_indicator::testing;
 
     /// Config with every text stage off, as a baseline to switch on one at a time.
     fn bare_config() -> PipelineConfig {
@@ -2077,44 +2168,142 @@ mod tests {
         );
     }
 
-    /// `discard_silent_wav` must delete the file and return `true` when given the
-    /// no-speech sentinel, exercising the real helper that both dispatch arms call.
-    #[test]
-    fn test_no_speech_discard_deletes_wav_file() {
-        let tmp_dir = tempfile::tempdir().expect("failed to create temp dir");
-        let wav_path = tmp_dir.path().join("thoth_recording_test.wav");
-        std::fs::write(&wav_path, b"RIFF").expect("failed to write temp file");
-        assert!(wav_path.exists(), "temp WAV must exist before discard");
-
-        let result: Result<PipelineResult, String> = Err(NO_SPEECH_ERROR.to_string());
-        let discarded = discard_silent_wav(&result, wav_path.to_str().unwrap());
-
-        assert!(
-            discarded,
-            "helper must return true for the no-speech sentinel"
+    /// The titles of the notices sent, checking each came with the error cue.
+    fn titles(notices: &std::sync::Mutex<Vec<serde_json::Value>>) -> Vec<String> {
+        let notices = notices.lock().unwrap();
+        assert_eq!(
+            crate::sound::REQUESTED.take(),
+            vec![crate::sound::SoundEvent::Error; notices.len()]
         );
-        assert!(
-            !wav_path.exists(),
-            "WAV file must be gone after silent-recording discard"
-        );
+        notices
+            .iter()
+            .map(|n| n["title"].as_str().unwrap().to_string())
+            .collect()
     }
 
-    /// `discard_silent_wav` must return `false` and leave the file intact when
-    /// given a genuine error — both the recording-path and import-path arms rely
-    /// on this to preserve diagnostic artefacts.
+    fn silent_wav(dir: &std::path::Path, secs: u32) -> String {
+        let path = dir.join("silent.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        for _ in 0..secs * 16_000 {
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn an_empty_result_with_speech_keeps_the_recording_in_history() {
+        let data = testing::data_dir();
+        database::initialise_database().unwrap();
+        let (app, notices) = testing::mock_app();
+        let wav = data.path().join("speech.wav");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/speech_no_custom_terms.wav"
+            ),
+            &wav,
+        )
+        .unwrap();
+        let wav = wav.to_string_lossy().into_owned();
+
+        settle_empty_recording(app.handle(), &wav).await;
+
+        assert!(std::path::Path::new(&wav).exists(), "speech was deleted");
+        let rows = database::transcription::list_transcriptions(None, None).unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.audio_path.as_deref() == Some(wav.as_str()))
+            .expect("a History row");
+        assert_eq!(row.text, "");
+        assert!(row.duration_seconds.unwrap() > 3.0);
+        assert_eq!(titles(&notices), ["No words came back"]);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn a_long_silent_recording_is_deleted_and_reported() {
+        let data = testing::data_dir();
+        let (app, notices) = testing::mock_app();
+        let wav = silent_wav(data.path(), 4);
+
+        settle_empty_recording(app.handle(), &wav).await;
+
+        assert!(!std::path::Path::new(&wav).exists());
+        assert_eq!(titles(&notices), ["No speech heard"]);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn a_short_silent_recording_is_deleted_quietly() {
+        let data = testing::data_dir();
+        let (app, notices) = testing::mock_app();
+        let wav = silent_wav(data.path(), 1);
+
+        settle_empty_recording(app.handle(), &wav).await;
+
+        assert!(!std::path::Path::new(&wav).exists());
+        assert!(titles(&notices).is_empty());
+    }
+
     #[test]
-    fn test_genuine_error_retains_wav_file() {
-        let tmp_dir = tempfile::tempdir().expect("failed to create temp dir");
-        let wav_path = tmp_dir.path().join("thoth_recording_real_error.wav");
-        std::fs::write(&wav_path, b"RIFF").expect("failed to write temp file");
+    #[serial_test::serial]
+    fn a_failed_paste_is_reported_and_success_is_not() {
+        let _data = testing::data_dir();
+        let (app, notices) = testing::mock_app();
 
-        let result: Result<PipelineResult, String> = Err("Transcription model crashed".to_string());
-        let discarded = discard_silent_wav(&result, wav_path.to_str().unwrap());
+        report_output(app.handle(), None, None);
+        assert!(titles(&notices).is_empty());
 
-        assert!(!discarded, "helper must return false for a genuine error");
-        assert!(
-            wav_path.exists(),
-            "WAV file must be retained after a genuine pipeline error"
+        let failure = InsertFailure::Paste("no access".to_string());
+        report_output(app.handle(), Some(&failure), None);
+
+        assert_eq!(titles(&notices), ["Could not paste"]);
+        assert_eq!(notices.lock().unwrap()[0]["cause"], "no access");
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn a_failed_history_save_is_reported() {
+        let _data = testing::data_dir();
+        let (app, notices) = testing::mock_app();
+        let error = DatabaseError::NotInitialised.to_string();
+
+        report_output(app.handle(), None, Some(&error));
+
+        assert_eq!(titles(&notices), ["Not saved to History"]);
+        assert_eq!(notices.lock().unwrap()[0]["cause"], error.as_str());
+    }
+
+    /// With History lost too, a notice must not send the user there.
+    #[test]
+    fn a_double_failure_is_one_notice_that_admits_both() {
+        let paste = InsertFailure::Paste("a".to_string());
+        let notice = output_notice(Some(&paste), Some("b")).unwrap();
+        assert_eq!(notice.title, "Could not paste");
+        assert_eq!(
+            notice.detail,
+            format!("Not in History either. Press {PASTE_KEY} to paste.")
+        );
+        assert_eq!(notice.cause.as_deref(), Some("a; b"));
+
+        let typing = InsertFailure::Typing("a".to_string());
+        assert_eq!(
+            output_notice(Some(&typing), Some("b")).unwrap().detail,
+            "They could not be saved to History either."
+        );
+        assert_eq!(
+            output_notice(Some(&InsertFailure::Unconfirmed), None)
+                .unwrap()
+                .title,
+            "Paste not confirmed"
         );
     }
 

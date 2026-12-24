@@ -86,7 +86,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 - Searchable history with waveform playback
 - Original and AI-enhanced versions side by side
 - Export to JSON, CSV, or TXT
-- Configurable retention; SQLite under the hood
+- Recordings and text are kept until you delete them, in SQLite
 
 </td>
 <td width="50%">

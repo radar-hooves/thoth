@@ -26,7 +26,7 @@ Two sounds, named so we can tell them apart:
                   │                            └──────┬───────┘
                   └───────────────────────────────────┘
                          processing finishes
-                         (silent — no sound)
+                         (silent unless something failed)
 ```
 
 Key idea: **PROCESSING is a background activity, not a state that blocks the user.**

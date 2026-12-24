@@ -259,6 +259,18 @@ impl SpeechGate {
     }
 }
 
+/// Whether the saved 16 kHz recording at `path` holds speech, or `None` when
+/// it cannot be read. Uses its own gate, leaving the live one alone.
+pub(crate) fn heard_speech_in(path: &std::path::Path) -> Option<bool> {
+    let (samples, rate) = super::wav::read_mono_f32(path).ok()?;
+    if rate != GATE_SAMPLE_RATE {
+        return None;
+    }
+    let mut gate = SpeechGate::new(GateConfig::default());
+    gate.push(&samples);
+    Some(gate.has_heard_speech())
+}
+
 /// The live gate's state, readable from any thread.
 ///
 /// The gate itself lives on the capture writer thread, which owns the only

@@ -204,6 +204,8 @@ x11rb = { version = "0.14", features = ["allow-unsafe-code"] }
 whisper-rs = { version = "0.16", default-features = false, features = ["raw-api"] }
 
 [dev-dependencies]
+# The mock runtime, for tests that need an app and a window.
+tauri = { version = "2", features = ["test"] }
 mockito = "1"
 serial_test = "4"
 

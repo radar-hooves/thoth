@@ -90,8 +90,21 @@ fn clamp_volume(volume: f32) -> f32 {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The cues this thread has asked for; tests never play them.
+    pub(crate) static REQUESTED: std::cell::RefCell<Vec<SoundEvent>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Play a sound for the given event if sounds are enabled in config
 pub fn play_sound(event: SoundEvent) {
+    #[cfg(test)]
+    REQUESTED.with_borrow_mut(|requested| requested.push(event));
+    if cfg!(test) {
+        return;
+    }
+
     // Check if sounds are enabled in config
     let (sounds_enabled, volume) = match config::get_config() {
         Ok(cfg) => (cfg.audio.play_sounds, cfg.audio.sound_volume),

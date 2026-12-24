@@ -70,7 +70,7 @@ pub enum OllamaError {
     #[error("Request timeout after {0} seconds")]
     Timeout(u64),
 
-    #[error("Server error ({status}): {message}")]
+    #[error("Server error ({status}), {} byte reply", message.len())]
     ServerError { status: u16, message: String },
 
     #[error("Failed to parse response: {0}")]
@@ -356,7 +356,7 @@ mod tests {
             status: 500,
             message: "Internal error".to_string(),
         };
-        assert_eq!(err.to_string(), "Server error (500): Internal error");
+        assert_eq!(err.to_string(), "Server error (500), 14 byte reply");
     }
 
     #[test]

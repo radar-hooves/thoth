@@ -574,6 +574,7 @@
                 variant="default"
                 size="icon"
                 onclick={handleCopySelected}
+                disabled={!selected.text.trim()}
                 type="button"
                 title="Copy to clipboard"
                 class="h-7 w-7"
@@ -632,7 +633,12 @@
         </div>
 
         <div class="flex-1 overflow-y-auto p-4">
-          {#if selected.enhanced && selected.rawText}
+          {#if !selected.text.trim()}
+            <p class="italic text-muted-foreground">No words came back</p>
+            <p class="mt-1 text-sm text-muted-foreground">
+              Press Redo to transcribe the recording again.
+            </p>
+          {:else if selected.enhanced && selected.rawText}
             <div class="flex flex-col gap-4">
               <div class="max-w-[90%] self-start rounded-xl border bg-muted/50 p-3">
                 <div class="mb-2 flex items-center justify-between">
@@ -814,7 +820,9 @@
       </AlertDialog.Header>
       {#if deleteConfirm}
         <p class="rounded-md bg-muted px-3 py-2 text-sm italic text-muted-foreground">
-          {deleteConfirm.text.slice(0, 100)}{deleteConfirm.text.length > 100 ? '...' : ''}
+          {deleteConfirm.text.slice(0, 100) || 'No words came back'}{deleteConfirm.text.length > 100
+            ? '...'
+            : ''}
         </p>
       {/if}
       <AlertDialog.Footer>

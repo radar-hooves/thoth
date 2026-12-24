@@ -114,8 +114,14 @@
           <span
             class="line-clamp-2 break-words text-sm leading-snug"
             class:text-foreground={!selected}
-            class:text-primary-foreground={selected}>{previewText}</span
+            class:text-primary-foreground={selected}
           >
+            {#if previewText}
+              {previewText}
+            {:else}
+              <span class={['italic', !selected && 'text-muted-foreground']}>No words came back</span>
+            {/if}
+          </span>
           <div class="flex flex-wrap items-center gap-2">
             <span
               class={[
@@ -143,7 +149,7 @@
   </ContextMenu.Trigger>
 
   <ContextMenu.Content>
-    <ContextMenu.Item onclick={handleCopy}>
+    <ContextMenu.Item onclick={handleCopy} disabled={!previewText}>
       <Copy class="size-4" />
       Copy
     </ContextMenu.Item>

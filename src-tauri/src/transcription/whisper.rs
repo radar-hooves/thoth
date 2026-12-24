@@ -243,11 +243,7 @@ impl WhisperTranscriptionService {
             rtf
         );
 
-        tracing::info!(
-            "Transcription result: '{}' ({} chars)",
-            text.trim(),
-            text.len()
-        );
+        tracing::info!("Transcription result: {} chars", text.trim().len());
 
         Ok(text.trim().to_string())
     }

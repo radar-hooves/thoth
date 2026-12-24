@@ -48,6 +48,28 @@ enum RecordingMsg {
     Stop,
 }
 
+/// Whether a stream error means audio has stopped arriving. A glitch, a refused
+/// real-time priority or a reroute leaves the recording running.
+fn stream_error_is_fatal(kind: cpal::ErrorKind) -> bool {
+    !matches!(
+        kind,
+        cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged
+    )
+}
+
+fn report_lost_microphone() {
+    if let Some(app) = crate::app_handle::get() {
+        crate::recording_indicator::notify(
+            &app,
+            crate::recording_indicator::Notice {
+                title: "Microphone stopped".to_string(),
+                detail: "Stop and record again. Your words are kept.".to_string(),
+                cause: None,
+            },
+        );
+    }
+}
+
 /// Audio recorder using cpal with warm-stream lifecycle.
 ///
 /// Lifecycle:
@@ -187,6 +209,8 @@ impl AudioRecorder {
         let callback_metering = self.metering_buffer.clone();
         let callback_armed = self.armed.clone();
         let callback_failed = self.stream_failed.clone();
+        let callback_recording = self.armed.clone();
+        let mut lost_reported = false;
 
         let stream = device.build_input_stream(
             supported_config.into(),
@@ -209,6 +233,14 @@ impl AudioRecorder {
             },
             move |err| {
                 callback_failed.store(true, Ordering::SeqCst);
+                if !lost_reported
+                    && callback_recording.load(Ordering::SeqCst)
+                    && stream_error_is_fatal(err.kind())
+                {
+                    lost_reported = true;
+                    // Off the audio thread: the notice reads config and plays a cue.
+                    std::thread::spawn(report_lost_microphone);
+                }
                 tracing::error!("Audio stream error: {}", err);
                 telemetry::report_error_with_cause("audio_capture_failed", &err);
                 tracing::error!(target: TELEMETRY_TARGET, error = %err, "audio_capture_failed");
@@ -1120,6 +1152,25 @@ mod tests {
         assert_eq!(spec.bits_per_sample, 16);
 
         fs::remove_file(result_path).ok();
+    }
+
+    #[test]
+    fn only_errors_that_end_the_audio_are_a_lost_microphone() {
+        use cpal::ErrorKind;
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::RealtimeDenied,
+            ErrorKind::DeviceChanged,
+        ] {
+            assert!(!stream_error_is_fatal(kind), "{kind:?}");
+        }
+        for kind in [
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::StreamInvalidated,
+            ErrorKind::BackendError,
+        ] {
+            assert!(stream_error_is_fatal(kind), "{kind:?}");
+        }
     }
 
     #[test]

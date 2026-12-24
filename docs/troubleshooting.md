@@ -62,14 +62,14 @@ Diagnosis and fix, from most to least common:
 - **Background noise.** Fans, music, or a noisy room degrade recognition. Move somewhere quieter or use a closer microphone (a headset or lapel mic helps a lot).
 - **Names, acronyms, and jargon are misheard.** Speech models are phonetic; they will spell unfamiliar words by sound. This is expected, not a bug. The fix is to teach Thoth the correct spellings once. See [the dictionary guide](dictionary.md): the personal dictionary does exact find-and-replace, and the canonical-term registry snaps phonetic variants of a term back to the right spelling so you register a name once and all its mishearings resolve to it.
 
-## No audio, or my recording was silently discarded
+## No audio, or a recording produced no text
 
-You record, but nothing is captured, or the recording vanishes with no text and no error.
+You record, but nothing is captured, or no text comes back.
 
 Diagnosis and fix:
 
 - **No microphone, or the chosen one is gone.** If your selected mic is unplugged or unavailable, Thoth falls back to the system default device and shows a one-time notice ("Your selected microphone is unavailable; recording from the system default device"). If that notice appears, reselect your intended mic in settings. Thoth never changes your system's default device; it only reads from whichever device you pick.
-- **The recording was actually silent.** When a recording produces no speech at all, Thoth treats it as "nothing was said": it discards the audio file rather than showing an error. If recordings keep disappearing, you are likely not being heard; check the mic selection and that you are unmuted, and watch the recording indicator for a level response while you talk.
+- **No text came back.** A recording with speech in it is kept and listed in History as "No words came back": select it and press **Redo**. A recording with no speech is deleted. From three seconds up, Thoth plays the error sound and says which in the recording indicator; "No speech heard" means check the mic selection, that you are unmuted, and that the indicator responds while you talk.
 - **Leading silence is trimmed automatically.** Thoth uses voice-activity detection to trim quiet at the start of a recording so transcription starts on your first word. This is normal and does not remove speech; the end of the recording is never trimmed.
 
 ## GPU acceleration is not being used (Linux)
@@ -103,7 +103,7 @@ Your data lives under **`~/.thoth/`**:
 - `dictionary.json` and `canonical_terms.json`: your personal dictionary and canonical terms
 - `models/`: downloaded speech models (the largest files)
 - `thoth.db`: transcription history (a SQLite database)
-- `Recordings/`: saved audio files, subject to your retention setting
+- `Recordings/`: saved audio files, kept until you delete them
 
 To uninstall:
 

@@ -73,10 +73,7 @@ mod menu_ids {
 /// Set up the system tray with menu
 pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Load the most recent transcription from the database (if any)
-    let last_transcription = database::transcription::list_transcriptions(Some(1), Some(0))
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|t| t.text);
+    let last_transcription = database::transcription::latest_text().ok().flatten();
 
     // Store it in tray state so rebuild_tray_menu picks it up later
     if let Some(ref text) = last_transcription {
@@ -630,12 +627,10 @@ pub(crate) fn rebuild_tray_menu(app: &AppHandle) {
     let state = get_tray_state().read();
 
     // Try to get last transcription from database if not in state
-    let last_text = state.last_transcription.clone().or_else(|| {
-        database::transcription::list_transcriptions(Some(1), Some(0))
-            .ok()
-            .and_then(|v| v.into_iter().next())
-            .map(|t| t.text)
-    });
+    let last_text = state
+        .last_transcription
+        .clone()
+        .or_else(|| database::transcription::latest_text().ok().flatten());
 
     match build_tray_menu(
         app,

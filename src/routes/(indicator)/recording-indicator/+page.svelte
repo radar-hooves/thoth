@@ -17,6 +17,8 @@
   let visualizerState = $state<'idle' | 'recording' | 'processing'>('idle');
   let audioLevel = $state(0);
   let indicatorStyle = $state<IndicatorStyle>('cursor-dot');
+  /** Shown in place of the visualiser until the next normal show. */
+  let notice = $state<{ title: string; detail: string } | null>(null);
 
   // Animation state
   let canvas: HTMLCanvasElement;
@@ -66,10 +68,19 @@
     const styleUnlisten = await listen<IndicatorStyle>('indicator-style', (event) => {
       indicatorLog('Indicator style changed to:', event.payload);
       indicatorStyle = event.payload;
+      notice = null;
       // Re-setup canvas for new dimensions
       setupCanvas();
     });
     unlisteners.push(styleUnlisten);
+
+    const noticeUnlisten = await listen<{ title: string; detail: string }>(
+      'dictation-notice',
+      (event) => {
+        notice = event.payload;
+      }
+    );
+    unlisteners.push(noticeUnlisten);
 
     // Listen for the test event from backend
     const shownUnlisten = await listen('indicator-shown', (event) => {
@@ -416,6 +427,8 @@
   }
 
   async function handleStop() {
+    // A click cancels the pipeline, which reading a notice must not.
+    if (notice) return;
     indicatorLog('Stop button clicked');
     try {
       await invoke('pipeline_cancel');
@@ -426,11 +439,36 @@
   }
 </script>
 
+{#if notice}
+  <div class="notice" role="alert">
+    <span class="notice-icon" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        <path d="M12 9v4M12 17h.01" />
+      </svg>
+    </span>
+    <div class="notice-text">
+      <p class="notice-title">{notice.title}</p>
+      <p class="notice-detail">{notice.detail}</p>
+    </div>
+  </div>
+{/if}
+
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="indicator-container"
   class:pill={indicatorStyle === 'pill'}
+  class:hidden={notice !== null}
   onclick={handleStop}
   style:width={`${canvasWidth}px`}
   style:height={`${canvasHeight}px`}
@@ -458,5 +496,67 @@
   .visualizer-canvas {
     display: block;
     background: transparent;
+  }
+
+  .indicator-container.hidden {
+    display: none;
+  }
+
+  .notice {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100vw;
+    height: 100vh;
+    padding: 0 12px 0 10px;
+    overflow: hidden;
+    background: var(--ds-color-background);
+    border: 1px solid oklch(1 0 0 / 14%);
+    border-radius: 14px;
+    font-family: -apple-system, system-ui, sans-serif;
+    animation: notice-in 120ms ease-out;
+  }
+
+  .notice-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--ds-color-primary);
+    color: var(--ds-color-primary-foreground);
+  }
+
+  .notice-text {
+    min-width: 0;
+  }
+
+  .notice-title,
+  .notice-detail {
+    margin: 0;
+    overflow: hidden;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .notice-title {
+    color: var(--ds-color-foreground);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .notice-detail {
+    color: var(--ds-color-muted-foreground);
+    font-size: 12px;
+  }
+
+  @keyframes notice-in {
+    from {
+      opacity: 0;
+    }
   }
 </style>

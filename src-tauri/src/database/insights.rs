@@ -559,17 +559,13 @@ fn get_cruft_candidates_with_conn(
             created_at,
             SUBSTR(text, 1, 40) AS text_preview,
             duration_seconds,
-            CASE
-                WHEN LENGTH(TRIM(text)) = 0 THEN 0.0
-                ELSE CAST(LENGTH(text) AS REAL) / duration_seconds
-            END AS density,
+            CAST(LENGTH(text) AS REAL) / duration_seconds AS density,
             audio_path
         FROM transcriptions
         WHERE duration_seconds > 0
-          AND (
-              LENGTH(TRIM(text)) = 0
-              OR CAST(LENGTH(text) AS REAL) / duration_seconds < ?1
-          )
+          -- A row with no text is a recording that held speech: never cruft.
+          AND LENGTH(TRIM(text)) > 0
+          AND CAST(LENGTH(text) AS REAL) / duration_seconds < ?1
         ORDER BY created_at DESC
         "#,
     )?;
@@ -1099,9 +1095,9 @@ mod tests {
     }
 
     #[test]
-    fn empty_text_row_flagged_as_cruft() {
+    fn empty_text_row_not_offered_as_cruft() {
         let conn = make_test_db();
-        // Empty text over 5s → density 0 → IS cruft
+        // A recording that held speech and came back empty
         seed_row(
             &conn,
             "c2",
@@ -1117,8 +1113,8 @@ mod tests {
         let candidates =
             get_cruft_candidates_with_conn(&conn, DEFAULT_DENSITY_THRESHOLD).expect("cruft");
         assert!(
-            candidates.iter().any(|c| c.id == "c2"),
-            "empty-text row must be flagged as cruft"
+            candidates.is_empty(),
+            "empty-text row must not be offered for the bin"
         );
     }
 

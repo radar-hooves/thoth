@@ -10,6 +10,8 @@
 //! Can be disabled via config (general.show_recording_indicator) for users
 //! who prefer no visual indicator (e.g., tiling window manager users).
 //!
+//! The same window shows a [`Notice`] when something needs the user's attention.
+//!
 //! Note: On Wayland, mouse tracking and precise window positioning don't work
 //! reliably due to Wayland's security model. Users may want to disable the
 //! indicator on Wayland.
@@ -18,6 +20,10 @@ use crate::config;
 use crate::config::IndicatorStyle;
 use crate::error::Error;
 use crate::mouse_tracker;
+use crate::sound::SoundEvent;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, WebviewWindow};
 
 /// Label for the recording indicator window (must match tauri.conf.json)
@@ -36,6 +42,29 @@ const BOTTOM_PADDING: f64 = 120.0;
 
 /// Padding from screen edge for pill style
 const PILL_EDGE_PADDING: f64 = 12.0;
+
+const NOTICE_WIDTH: f64 = 360.0;
+const NOTICE_HEIGHT: f64 = 60.0;
+
+/// How long a notice stays up.
+const NOTICE_SECS: u64 = 8;
+
+/// Lets the mouse tracker thread exit before a notice takes the window over.
+const TRACKER_EXIT_MS: u64 = 50;
+
+/// Bumped by each notice and each new recording; only the latest owns the window.
+static NOTICE_GENERATION: AtomicU64 = AtomicU64::new(0);
+static NOTICE_LIVE: AtomicBool = AtomicBool::new(false);
+
+/// Something that went wrong with a dictation, told to the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Notice {
+    pub(crate) title: String,
+    pub(crate) detail: String,
+    /// The underlying error, for the main window's toast only.
+    pub(crate) cause: Option<String>,
+}
 
 /// A monitor's rectangle in logical pixels.
 #[derive(Clone, Copy)]
@@ -90,8 +119,8 @@ fn placement_monitor<R: Runtime>(
 /// Find the monitor containing a point (in logical pixels).
 ///
 /// Returns `(mon_x, mon_y, mon_width, mon_height, scale_factor)` in logical pixels.
-pub(crate) fn find_monitor_for_point(
-    app: &AppHandle,
+pub(crate) fn find_monitor_for_point<R: Runtime>(
+    app: &AppHandle<R>,
     x: f64,
     y: f64,
 ) -> Option<(f64, f64, f64, f64, f64)> {
@@ -155,16 +184,18 @@ fn fixed_position(
     }
 }
 
-/// Position the indicator for `style`. Cursor-dot follows the cursor where the
-/// platform allows reading it, else sits at the bottom centre; fixed-float uses
-/// the configured `RecorderPosition`; the pill sits at top centre. Everything
-/// but the cursor itself is placed on the main window's monitor.
+/// Position the indicator for `style` at `size`. Cursor-dot follows the cursor
+/// where the platform allows reading it, else sits at the bottom centre;
+/// fixed-float uses the configured `RecorderPosition`; the pill sits at top
+/// centre. Everything but the cursor itself is placed on `monitor`, or the main
+/// window's when none is given.
 fn position_for_style<R: Runtime>(
     app: &AppHandle<R>,
     indicator: &WebviewWindow<R>,
     style: IndicatorStyle,
-    (width, _): (f64, f64),
+    (width, height): (f64, f64),
     cursor_following_possible: bool,
+    monitor: Option<MonitorRect>,
 ) -> Result<(), String> {
     if style == IndicatorStyle::CursorDot {
         if let Some(xy) =
@@ -177,12 +208,15 @@ fn position_for_style<R: Runtime>(
         tracing::info!("Using bottom-centre recording indicator position");
     }
 
-    let mon = placement_monitor(app, indicator)?;
+    let mon = match monitor {
+        Some(mon) => mon,
+        None => placement_monitor(app, indicator)?,
+    };
     let xy = match style {
-        IndicatorStyle::CursorDot => mon.bottom_centre(DOT_WIDTH, DOT_HEIGHT),
+        IndicatorStyle::CursorDot => mon.bottom_centre(width, height),
         IndicatorStyle::FixedFloat => {
             let pos = config::get_config().unwrap_or_default().recorder.position;
-            fixed_position(mon, pos, dimensions_for_style(style))
+            fixed_position(mon, pos, (width, height))
         }
         IndicatorStyle::Pill => (
             mon.x + mon.width / 2.0 - width / 2.0,
@@ -194,12 +228,120 @@ fn position_for_style<R: Runtime>(
     Ok(())
 }
 
+/// Show the window where `place` puts it.
+fn show_placed<R: Runtime>(
+    indicator: &WebviewWindow<R>,
+    place: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    // On Linux, show before positioning to ensure the window is mapped
+    #[cfg(target_os = "linux")]
+    {
+        indicator.show().map_err(|e| e.to_string())?;
+    }
+
+    place()?;
+
+    // Show after positioning on macOS and Windows.
+    #[cfg(not(target_os = "linux"))]
+    {
+        indicator.show().map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
+}
+
+/// The monitor the cursor is on, if both can be read.
+fn cursor_monitor<R: Runtime>(app: &AppHandle<R>) -> Option<MonitorRect> {
+    let (x, y) = mouse_tracker::get_mouse_position()?;
+    find_monitor_for_point(app, x, y).map(|(x, y, width, height, scale_factor)| MonitorRect {
+        x,
+        y,
+        width,
+        height,
+        scale_factor,
+    })
+}
+
+/// Sound the error cue, send `dictation-notice`, and show the notice in the
+/// indicator window unless the indicator is turned off.
+pub(crate) fn notify<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
+    tracing::info!("Dictation notice: {}", notice.title);
+    crate::sound::play_sound(SoundEvent::Error);
+    if let Err(e) = app.emit("dictation-notice", &notice) {
+        tracing::warn!("Failed to emit dictation-notice: {}", e);
+    }
+
+    let general = config::get_config().unwrap_or_default().general;
+    if !general.show_recording_indicator {
+        return;
+    }
+    let style = general.indicator_style;
+
+    let generation = NOTICE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    NOTICE_LIVE.store(true, Ordering::SeqCst);
+    // The tracker repositions the window every frame.
+    mouse_tracker::stop_tracking();
+
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let superseded = || NOTICE_GENERATION.load(Ordering::SeqCst) != generation;
+
+        tokio::time::sleep(Duration::from_millis(TRACKER_EXIT_MS)).await;
+        if superseded() {
+            return;
+        }
+        let Some(indicator) = app.get_webview_window(INDICATOR_WINDOW_LABEL) else {
+            tracing::warn!("Recording indicator window not found, notice not shown");
+            return;
+        };
+        if let Err(e) = show_notice_window(&app, &indicator, style) {
+            tracing::warn!("Failed to show notice: {}", e);
+        }
+
+        tokio::time::sleep(Duration::from_secs(NOTICE_SECS)).await;
+        if superseded() {
+            return;
+        }
+        let ended = if crate::audio::is_recording() {
+            show_indicator_instant(&app)
+        } else {
+            NOTICE_LIVE.store(false, Ordering::SeqCst);
+            let hidden = indicator.hide().map_err(|e| e.to_string());
+            let _ = indicator.set_ignore_cursor_events(false);
+            hidden
+        };
+        if let Err(e) = ended {
+            tracing::warn!("Failed to clear notice: {}", e);
+        }
+    });
+}
+
+fn show_notice_window<R: Runtime>(
+    app: &AppHandle<R>,
+    indicator: &WebviewWindow<R>,
+    style: IndicatorStyle,
+) -> Result<(), String> {
+    let size = (NOTICE_WIDTH, NOTICE_HEIGHT);
+    let _ = indicator.set_size(tauri::Size::Logical(LogicalSize::new(size.0, size.1)));
+    let _ = indicator.set_ignore_cursor_events(true);
+    let monitor = (style == IndicatorStyle::CursorDot)
+        .then(|| cursor_monitor(app))
+        .flatten();
+    show_placed(indicator, || {
+        // A notice in the wrong place beats no notice.
+        if let Err(e) = position_for_style(app, indicator, style, size, false, monitor) {
+            tracing::warn!("Failed to position notice: {}", e);
+        }
+        Ok(())
+    })
+}
+
 /// Show the recording indicator, synchronously.
 ///
 /// Positions it for the configured style and, for cursor-dot, starts
 /// cursor-following tracking. Used by both the `show_recording_indicator`
-/// command and the record key, so the two place it identically. Returns
-/// silently if the indicator is disabled in config.
+/// command and the record key, so the two place it identically. Replaces a
+/// notice. Returns silently if the indicator is disabled in config.
 pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let cfg = config::get_config().unwrap_or_default();
     let style = cfg.general.indicator_style;
@@ -215,23 +357,25 @@ pub fn show_indicator_instant<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         .get_webview_window(INDICATOR_WINDOW_LABEL)
         .ok_or_else(|| "Recording indicator window not found".to_string())?;
 
+    NOTICE_GENERATION.fetch_add(1, Ordering::SeqCst);
+    if NOTICE_LIVE.swap(false, Ordering::SeqCst) {
+        let _ = indicator.set_ignore_cursor_events(false);
+    }
+
     let (w, h) = dimensions_for_style(style);
     let _ = indicator.set_size(tauri::Size::Logical(LogicalSize::new(w, h)));
     let _ = indicator.emit("indicator-style", style);
 
-    // On Linux, show before positioning to ensure the window is mapped
-    #[cfg(target_os = "linux")]
-    {
-        indicator.show().map_err(|e| e.to_string())?;
-    }
-
-    position_for_style(app, &indicator, style, (w, h), cursor_following_possible)?;
-
-    // Show after positioning on macOS and Windows.
-    #[cfg(not(target_os = "linux"))]
-    {
-        indicator.show().map_err(|e| e.to_string())?;
-    }
+    show_placed(&indicator, || {
+        position_for_style(
+            app,
+            &indicator,
+            style,
+            (w, h),
+            cursor_following_possible,
+            None,
+        )
+    })?;
 
     if style == IndicatorStyle::CursorDot && cursor_following_possible {
         mouse_tracker::start_tracking();
@@ -247,7 +391,7 @@ pub async fn show_recording_indicator(app: AppHandle) -> Result<(), Error> {
     show_indicator_instant(&app).map_err(Into::into)
 }
 
-/// Hide the recording indicator window.
+/// Hide the recording indicator window. A notice stays up until it expires.
 ///
 /// Uses a real `hide()` on all platforms. A previous macOS optimisation kept
 /// the window permanently visible but parked off-screen to avoid show/hide
@@ -262,6 +406,10 @@ pub fn hide_recording_indicator(app: AppHandle) -> Result<(), Error> {
 
     // Stop mouse tracking before hiding
     mouse_tracker::stop_tracking();
+
+    if NOTICE_LIVE.load(Ordering::SeqCst) {
+        return Ok(());
+    }
 
     let window = app
         .get_webview_window(INDICATOR_WINDOW_LABEL)
@@ -373,4 +521,84 @@ pub fn prewarm_indicator_window(app: &AppHandle) {
             tracing::warn!("Recording indicator window not found for pre-warming");
         }
     });
+}
+
+/// A mock app and what `notify` did to it, for tests here and in the pipeline.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+    use tauri::test::MockRuntime;
+
+    /// The indicator is the only window: the main window is closed. Also
+    /// returns the `dictation-notice` payloads as they arrive.
+    pub(crate) fn mock_app() -> (tauri::App<MockRuntime>, Arc<Mutex<Vec<serde_json::Value>>>) {
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        tauri::WebviewWindowBuilder::new(&app, super::INDICATOR_WINDOW_LABEL, Default::default())
+            .build()
+            .unwrap();
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let seen = notices.clone();
+        app.listen_any("dictation-notice", move |event| {
+            seen.lock()
+                .unwrap()
+                .push(serde_json::from_str(event.payload()).unwrap());
+        });
+        crate::sound::REQUESTED.take();
+        (app, notices)
+    }
+
+    /// `THOTH_DATA_DIR` pointed at a fresh directory until dropped. Holders are
+    /// `#[serial]`.
+    pub(crate) struct DataDir(tempfile::TempDir);
+
+    impl DataDir {
+        pub(crate) fn path(&self) -> &std::path::Path {
+            self.0.path()
+        }
+    }
+
+    impl Drop for DataDir {
+        fn drop(&mut self) {
+            // SAFETY: only `#[serial]` tests touch THOTH_DATA_DIR.
+            unsafe { std::env::remove_var("THOTH_DATA_DIR") };
+        }
+    }
+
+    pub(crate) fn data_dir() -> DataDir {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: only `#[serial]` tests touch THOTH_DATA_DIR.
+        unsafe { std::env::set_var("THOTH_DATA_DIR", dir.path()) };
+        DataDir(dir)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sound;
+
+    #[test]
+    #[serial_test::serial]
+    fn a_notice_is_sounded_and_sent_with_the_main_window_closed() {
+        let _data = testing::data_dir();
+        let (app, notices) = testing::mock_app();
+
+        notify(
+            app.handle(),
+            Notice {
+                title: "Title".to_string(),
+                detail: "Detail".to_string(),
+                cause: None,
+            },
+        );
+
+        assert_eq!(sound::REQUESTED.take(), [SoundEvent::Error]);
+        assert_eq!(
+            *notices.lock().unwrap(),
+            [serde_json::json!({ "title": "Title", "detail": "Detail", "cause": null })]
+        );
+    }
 }
