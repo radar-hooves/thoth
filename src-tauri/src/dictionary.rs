@@ -4,10 +4,10 @@
 //! Dictionary entries are stored in JSON format at `~/.thoth/dictionary.json`.
 
 use crate::error::Error;
+use crate::external_dictionary::{Held, last_good_path, load_list};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -31,45 +31,41 @@ pub struct Dictionary {
 }
 
 /// Global dictionary instance
-static DICTIONARY: OnceLock<RwLock<Dictionary>> = OnceLock::new();
+static DICTIONARY: OnceLock<RwLock<Held<Dictionary>>> = OnceLock::new();
 
 /// Get the dictionary file path (~/.thoth/dictionary.json)
 fn get_dictionary_path() -> PathBuf {
     crate::config::data_dir().join("dictionary.json")
 }
 
-/// Get the global dictionary instance, loading from disk if needed
-fn get_dictionary() -> &'static RwLock<Dictionary> {
-    DICTIONARY.get_or_init(|| {
-        let path = get_dictionary_path();
-        let dictionary = if path.exists() {
-            match fs::read_to_string(&path) {
-                Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
-                Err(e) => {
-                    tracing::warn!("Failed to read dictionary file: {}", e);
-                    Dictionary::default()
-                }
-            }
-        } else {
-            Dictionary::default()
-        };
-        RwLock::new(dictionary)
-    })
+fn load_dictionary() -> Result<Dictionary, String> {
+    let loaded = load_list(&get_dictionary_path(), &last_good_path(), |doc| {
+        Dictionary {
+            entries: doc.entries,
+        }
+    })?;
+    Ok(loaded.unwrap_or_default())
+}
+
+/// Get the global dictionary instance, loading from disk if needed, and again
+/// while the file is damaged
+fn get_dictionary() -> &'static RwLock<Held<Dictionary>> {
+    let held = DICTIONARY.get_or_init(|| RwLock::new(Held::new(load_dictionary())));
+    if held.read().fault.is_some() {
+        held.write().reload(load_dictionary);
+    }
+    held
 }
 
 /// Save the dictionary to disk
 fn save_dictionary(dictionary: &Dictionary) -> Result<(), String> {
     let path = get_dictionary_path();
 
-    // Ensure directory exists
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
-    }
-
     let content = serde_json::to_string_pretty(dictionary)
         .map_err(|e| format!("Failed to serialise: {}", e))?;
 
-    fs::write(&path, content).map_err(|e| format!("Failed to write dictionary: {}", e))?;
+    desktop_shell::secrets::write_private(&path, content.as_bytes())
+        .map_err(|e| format!("Failed to write dictionary: {}", e))?;
 
     // Every dictionary mutation lands here whatever drove it (UI, MCP,
     // import) — tell publishing so it writes the shared file within seconds.
@@ -82,16 +78,18 @@ fn save_dictionary(dictionary: &Dictionary) -> Result<(), String> {
 
 /// Replace every entry (the external dictionary's list becoming the local one).
 pub(crate) fn replace_entries(entries: Vec<DictionaryEntry>) -> Result<(), Error> {
-    let mut dict = get_dictionary().write();
-    dict.entries = entries;
-    save_dictionary(&dict).map_err(Error::from)
+    get_dictionary()
+        .write()
+        .replace(Dictionary { entries }, save_dictionary)
+        .map_err(Error::from)
 }
 
 /// Get all dictionary entries
 #[tauri::command]
 pub fn get_dictionary_entries() -> Result<Vec<DictionaryEntry>, Error> {
-    let dictionary = get_dictionary().read();
-    Ok(dictionary.entries.clone())
+    let held = get_dictionary().read();
+    held.check()?;
+    Ok(held.list.entries.clone())
 }
 
 /// Add a new dictionary entry
@@ -105,7 +103,9 @@ pub fn add_dictionary_entry(entry: DictionaryEntry) -> Result<(), Error> {
         return Err("The 'to' field cannot be empty".to_string().into());
     }
 
-    let mut dictionary = get_dictionary().write();
+    let mut held = get_dictionary().write();
+    held.check()?;
+    let dictionary = &mut held.list;
 
     // Check for duplicates
     let from_lower = entry.from.to_lowercase();
@@ -118,7 +118,7 @@ pub fn add_dictionary_entry(entry: DictionaryEntry) -> Result<(), Error> {
     }
 
     dictionary.entries.push(entry);
-    save_dictionary(&dictionary)?;
+    save_dictionary(dictionary)?;
 
     tracing::info!(
         "Added dictionary entry, total entries: {}",
@@ -130,15 +130,17 @@ pub fn add_dictionary_entry(entry: DictionaryEntry) -> Result<(), Error> {
 /// Update an existing dictionary entry
 #[tauri::command]
 pub fn update_dictionary_entry(index: usize, entry: DictionaryEntry) -> Result<(), Error> {
-    let mut dictionary = get_dictionary().write();
-    update_entry_locked(&mut dictionary, index, entry)
+    let mut held = get_dictionary().write();
+    held.check()?;
+    update_entry_locked(&mut held.list, index, entry)
 }
 
 /// Remove a dictionary entry by index
 #[tauri::command]
 pub fn remove_dictionary_entry(index: usize) -> Result<(), Error> {
-    let mut dictionary = get_dictionary().write();
-    remove_entry_locked(&mut dictionary, index)
+    let mut held = get_dictionary().write();
+    held.check()?;
+    remove_entry_locked(&mut held.list, index)
 }
 
 /// Update the single entry whose `from` text is `from_key`, returning the index
@@ -159,14 +161,16 @@ pub fn update_dictionary_entry_by_from(
     to: String,
     case_sensitive: Option<bool>,
 ) -> Result<usize, Error> {
-    let mut dictionary = get_dictionary().write();
+    let mut held = get_dictionary().write();
+    held.check()?;
+    let dictionary = &mut held.list;
     let index = resolve_unique_from(&dictionary.entries, from_key)?;
     let entry = DictionaryEntry {
         from: dictionary.entries[index].from.clone(),
         to,
         case_sensitive: case_sensitive.unwrap_or(dictionary.entries[index].case_sensitive),
     };
-    update_entry_locked(&mut dictionary, index, entry)?;
+    update_entry_locked(dictionary, index, entry)?;
     Ok(index)
 }
 
@@ -179,9 +183,10 @@ pub fn update_dictionary_entry_by_from(
 /// same write lock as the removal, so no concurrent edit can shift the index in
 /// between.
 pub fn remove_dictionary_entry_by_from(from_key: &str) -> Result<usize, Error> {
-    let mut dictionary = get_dictionary().write();
-    let index = resolve_unique_from(&dictionary.entries, from_key)?;
-    remove_entry_locked(&mut dictionary, index)?;
+    let mut held = get_dictionary().write();
+    held.check()?;
+    let index = resolve_unique_from(&held.list.entries, from_key)?;
+    remove_entry_locked(&mut held.list, index)?;
     Ok(index)
 }
 
@@ -258,12 +263,11 @@ fn remove_entry_locked(dictionary: &mut Dictionary, index: usize) -> Result<(), 
         return Err(format!("Invalid entry index: {}", index).into());
     }
 
-    let removed = dictionary.entries.remove(index);
+    dictionary.entries.remove(index);
     save_dictionary(dictionary)?;
 
     tracing::info!(
-        "Removed dictionary entry '{}', remaining: {}",
-        removed.from,
+        "Removed dictionary entry, remaining: {}",
         dictionary.entries.len()
     );
     Ok(())
@@ -337,10 +341,13 @@ fn type_name(value: &serde_json::Value) -> &'static str {
 pub fn import_dictionary(json_content: String, merge: bool) -> Result<usize, Error> {
     let imported = parse_import_entries(&json_content).map_err(Error::from)?;
 
-    let mut dictionary = get_dictionary().write();
+    let mut held = get_dictionary().write();
     let import_count;
 
     if merge {
+        held.check()?;
+        let dictionary = &mut held.list;
+
         // Build a set of existing 'from' values for deduplication
         let existing: HashMap<String, usize> = dictionary
             .entries
@@ -360,17 +367,16 @@ pub fn import_dictionary(json_content: String, merge: bool) -> Result<usize, Err
         }
         import_count = new_entries.len();
         dictionary.entries.extend(new_entries);
+        save_dictionary(dictionary)?;
     } else {
         // Replace entire dictionary
-        let valid_entries: Vec<_> = imported
+        let entries: Vec<_> = imported
             .into_iter()
             .filter(|e| !e.from.trim().is_empty() && !e.to.trim().is_empty())
             .collect();
-        import_count = valid_entries.len();
-        dictionary.entries = valid_entries;
+        import_count = entries.len();
+        held.replace(Dictionary { entries }, save_dictionary)?;
     }
-
-    save_dictionary(&dictionary)?;
 
     tracing::info!(
         "Imported {} dictionary entries (merge={})",
@@ -383,8 +389,9 @@ pub fn import_dictionary(json_content: String, merge: bool) -> Result<usize, Err
 /// Export dictionary entries as JSON
 #[tauri::command]
 pub fn export_dictionary() -> Result<String, Error> {
-    let dictionary = get_dictionary().read();
-    serde_json::to_string_pretty(&*dictionary)
+    let held = get_dictionary().read();
+    held.check()?;
+    serde_json::to_string_pretty(&held.list)
         .map_err(|e| format!("Failed to serialise: {}", e))
         .map_err(Into::into)
 }
@@ -396,8 +403,8 @@ pub fn export_dictionary() -> Result<String, Error> {
 /// the phrase boundaries. A key edge that is not a letter or digit takes no
 /// boundary. Wordhoard's one-pass rules live in `canonical::apply_list`.
 pub fn apply_dictionary(text: &str) -> String {
-    let dictionary = get_dictionary().read();
-    crate::canonical::apply_list(&dictionary.entries, &[], text)
+    let held = get_dictionary().read();
+    crate::canonical::apply_list(&held.list.entries, &[], text)
 }
 
 /// Tauri command to apply dictionary replacements
@@ -412,9 +419,9 @@ pub fn apply_dictionary_to_text(text: String) -> String {
 /// These can be included in AI prompts to help the model understand
 /// domain-specific terminology.
 pub fn get_vocabulary_for_context() -> Vec<String> {
-    let dictionary = get_dictionary().read();
+    let held = get_dictionary().read();
 
-    dictionary.entries.iter().map(|e| e.to.clone()).collect()
+    held.list.entries.iter().map(|e| e.to.clone()).collect()
 }
 
 #[cfg(test)]

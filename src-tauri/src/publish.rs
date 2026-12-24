@@ -56,13 +56,14 @@ pub struct SharedWordList {
     pub canonical_terms: Vec<CanonicalTerm>,
 }
 
-/// Snapshot both lists as they stand on this machine.
-fn capture_local() -> SharedWordList {
-    SharedWordList {
+/// Snapshot both lists as they stand on this machine; an error while either
+/// file is damaged, so that nothing is sent in its place.
+pub(crate) fn capture_local() -> Result<SharedWordList, String> {
+    Ok(SharedWordList {
         version: SHARED_DOC_VERSION,
-        entries: crate::dictionary::get_dictionary_entries().unwrap_or_default(),
-        canonical_terms: crate::canonical::get_canonical_terms().unwrap_or_default(),
-    }
+        entries: crate::dictionary::get_dictionary_entries().map_err(|e| e.to_string())?,
+        canonical_terms: crate::canonical::get_canonical_terms().map_err(|e| e.to_string())?,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -283,7 +284,7 @@ async fn publish_once(require_ready: bool) -> Result<(), String> {
     }
 
     let client = WebDavClient::new(&url, publish_cfg.username.trim(), password.as_deref())?;
-    client.put_doc(&capture_local()).await?;
+    client.put_doc(&capture_local()?).await?;
     record_success();
     Ok(())
 }

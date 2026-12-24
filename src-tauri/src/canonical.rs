@@ -15,13 +15,13 @@
 
 use crate::dictionary::DictionaryEntry;
 use crate::error::Error;
+use crate::external_dictionary::{Held, last_good_path, load_list};
 use parking_lot::RwLock;
 use regex::{Regex, RegexBuilder};
 use rphonetic::{DoubleMetaphone, Encoder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------------
@@ -94,28 +94,36 @@ pub struct CanonicalRegistry {
 // Storage
 // ---------------------------------------------------------------------------
 
-static REGISTRY: OnceLock<RwLock<CanonicalRegistry>> = OnceLock::new();
+static REGISTRY: OnceLock<RwLock<Held<CanonicalRegistry>>> = OnceLock::new();
 
 fn get_registry_path() -> PathBuf {
     crate::config::data_dir().join("canonical_terms.json")
 }
 
-fn load_or_seed() -> CanonicalRegistry {
-    let path = get_registry_path();
-    if path.exists() {
-        match fs::read_to_string(&path) {
-            Ok(content) => match serde_json::from_str(&content) {
-                Ok(r) => return r,
-                Err(e) => tracing::warn!("Failed to parse canonical_terms.json: {}", e),
-            },
-            Err(e) => tracing::warn!("Failed to read canonical_terms.json: {}", e),
-        }
+fn load_or_seed() -> Result<CanonicalRegistry, String> {
+    load_or_seed_from(&get_registry_path(), &last_good_path(), || {
+        crate::dictionary::get_dictionary_entries().map_err(|e| e.to_string())
+    })
+}
+
+/// The registry at `path`; if there is none, the last synced one, else one
+/// seeded from the dictionary and saved to `path`.
+fn load_or_seed_from(
+    path: &Path,
+    last_good: &Path,
+    dictionary: impl FnOnce() -> Result<Vec<DictionaryEntry>, String>,
+) -> Result<CanonicalRegistry, String> {
+    let loaded = load_list(path, last_good, |doc| CanonicalRegistry {
+        terms: doc.canonical_terms,
+    })?;
+    if let Some(registry) = loaded {
+        return Ok(registry);
     }
 
     // Seed from dictionary: group by `to` (case-insensitive), emit AliasOnly terms.
-    let dict_entries = crate::dictionary::get_dictionary_entries().unwrap_or_default();
+    let dict_entries = dictionary()?;
     if dict_entries.is_empty() {
-        return CanonicalRegistry::default();
+        return Ok(CanonicalRegistry::default());
     }
 
     // Collect: canonical (lowercased key) -> (canonical display value, aliases)
@@ -150,24 +158,29 @@ fn load_or_seed() -> CanonicalRegistry {
 
     let registry = CanonicalRegistry { terms };
     // Persist so subsequent runs don't reseed every time.
-    if let Err(e) = save_registry(&registry) {
+    if let Err(e) = save_registry_to(path, &registry) {
         tracing::warn!("Failed to persist seeded canonical registry: {}", e);
     }
-    registry
+    Ok(registry)
 }
 
-fn get_registry() -> &'static RwLock<CanonicalRegistry> {
-    REGISTRY.get_or_init(|| RwLock::new(load_or_seed()))
+fn get_registry() -> &'static RwLock<Held<CanonicalRegistry>> {
+    let held = REGISTRY.get_or_init(|| RwLock::new(Held::new(load_or_seed())));
+    if held.read().fault.is_some() {
+        held.write().reload(load_or_seed);
+    }
+    held
 }
 
 fn save_registry(registry: &CanonicalRegistry) -> Result<(), String> {
-    let path = get_registry_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
-    }
+    save_registry_to(&get_registry_path(), registry)
+}
+
+fn save_registry_to(path: &Path, registry: &CanonicalRegistry) -> Result<(), String> {
     let content = serde_json::to_string_pretty(registry)
         .map_err(|e| format!("Failed to serialise: {}", e))?;
-    fs::write(&path, content).map_err(|e| format!("Failed to write canonical terms: {}", e))?;
+    desktop_shell::secrets::write_private(path, content.as_bytes())
+        .map_err(|e| format!("Failed to write canonical terms: {}", e))?;
 
     // Every registry mutation lands here whatever drove it (UI, MCP) — tell
     // publishing so it writes the shared file within seconds. Harmless when
@@ -462,7 +475,7 @@ fn window_spans_clause_break(
 pub fn apply_canonical(text: &str) -> String {
     let registry = get_registry();
     let guard = registry.read();
-    snap_with_terms(&guard.terms, text)
+    snap_with_terms(&guard.list.terms, text)
 }
 
 /// The matching sweep itself, over an explicit term list.
@@ -797,7 +810,7 @@ pub fn apply_installed_list(text: &str) -> String {
     let entries = crate::dictionary::get_dictionary_entries().unwrap_or_default();
     let registry = get_registry();
     let guard = registry.read();
-    apply_list(&entries, &guard.terms, text)
+    apply_list(&entries, &guard.list.terms, text)
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,7 +1026,7 @@ pub fn suggest_aliases_from_history(
             .into_iter()
             .map(|t| t.text)
             .collect();
-    let terms = get_registry().read().terms.clone();
+    let terms = get_registry().read().list.terms.clone();
     Ok(suggest_aliases(&texts, &terms, min_occurrences))
 }
 
@@ -1023,15 +1036,18 @@ pub fn suggest_aliases_from_history(
 
 /// Replace every term (the external dictionary's list becoming the local one).
 pub(crate) fn replace_terms(terms: Vec<CanonicalTerm>) -> Result<(), Error> {
-    let mut registry = get_registry().write();
-    registry.terms = terms;
-    save_registry(&registry).map_err(Error::from)
+    get_registry()
+        .write()
+        .replace(CanonicalRegistry { terms }, save_registry)
+        .map_err(Error::from)
 }
 
 /// Return all registered canonical terms.
 #[tauri::command]
 pub fn get_canonical_terms() -> Result<Vec<CanonicalTerm>, Error> {
-    Ok(get_registry().read().terms.clone())
+    let held = get_registry().read();
+    held.check()?;
+    Ok(held.list.terms.clone())
 }
 
 /// Add a new canonical term.
@@ -1040,7 +1056,9 @@ pub fn add_canonical_term(term: CanonicalTerm) -> Result<(), Error> {
     if term.term.trim().is_empty() {
         return Err("Term cannot be empty".to_string().into());
     }
-    let mut registry = get_registry().write();
+    let mut held = get_registry().write();
+    held.check()?;
+    let registry = &mut held.list;
     let term_lc = term.term.to_lowercase();
     if registry
         .terms
@@ -1050,7 +1068,7 @@ pub fn add_canonical_term(term: CanonicalTerm) -> Result<(), Error> {
         return Err(format!("A canonical term for '{}' already exists", term.term).into());
     }
     registry.terms.push(term);
-    save_registry(&registry).map_err(Into::into)
+    save_registry(registry).map_err(Into::into)
 }
 
 /// Update an existing canonical term by index.
@@ -1059,7 +1077,9 @@ pub fn update_canonical_term(index: usize, term: CanonicalTerm) -> Result<(), Er
     if term.term.trim().is_empty() {
         return Err("Term cannot be empty".to_string().into());
     }
-    let mut registry = get_registry().write();
+    let mut held = get_registry().write();
+    held.check()?;
+    let registry = &mut held.list;
     if index >= registry.terms.len() {
         return Err(format!("Invalid index: {}", index).into());
     }
@@ -1073,18 +1093,20 @@ pub fn update_canonical_term(index: usize, term: CanonicalTerm) -> Result<(), Er
         return Err(format!("A canonical term for '{}' already exists", term.term).into());
     }
     registry.terms[index] = term;
-    save_registry(&registry).map_err(Into::into)
+    save_registry(registry).map_err(Into::into)
 }
 
 /// Remove a canonical term by index.
 #[tauri::command]
 pub fn remove_canonical_term(index: usize) -> Result<(), Error> {
-    let mut registry = get_registry().write();
+    let mut held = get_registry().write();
+    held.check()?;
+    let registry = &mut held.list;
     if index >= registry.terms.len() {
         return Err(format!("Invalid index: {}", index).into());
     }
     registry.terms.remove(index);
-    save_registry(&registry).map_err(Into::into)
+    save_registry(registry).map_err(Into::into)
 }
 
 // ---------------------------------------------------------------------------
@@ -1889,5 +1911,37 @@ mod tests {
             run_with_registry(terms, "lower the port colours now"),
             "lower the portcullis now"
         );
+    }
+
+    #[test]
+    fn a_damaged_registry_is_neither_reseeded_nor_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("canonical_terms.json");
+        std::fs::write(&path, r#"{"terms":[{"term":"Lite"#).unwrap();
+        let fault = load_or_seed_from(&path, &dir.path().join("absent.json"), || {
+            panic!("a damaged registry must not be seeded")
+        })
+        .unwrap_err();
+        assert!(fault.starts_with("canonical_terms.json could not be read"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            r#"{"terms":[{"term":"Lite"#
+        );
+    }
+
+    #[test]
+    fn an_absent_registry_takes_the_last_synced_terms_before_seeding() {
+        let dir = tempfile::tempdir().unwrap();
+        let last_good = dir.path().join("last_good.json");
+        std::fs::write(
+            &last_good,
+            r#"{"version":1,"entries":[],"canonicalTerms":[{"term":"LiteLLM","aliases":[]}]}"#,
+        )
+        .unwrap();
+        let registry = load_or_seed_from(&dir.path().join("absent.json"), &last_good, || {
+            panic!("the last synced list must win over seeding")
+        })
+        .unwrap();
+        assert_eq!(registry.terms[0].term, "LiteLLM");
     }
 }

@@ -88,6 +88,7 @@ enum AppError {
     Internal(String),
     NotFound(String),
     BadRequest(String),
+    Conflict(String),
 }
 
 impl IntoResponse for AppError {
@@ -105,12 +106,16 @@ impl IntoResponse for AppError {
                 let body = serde_json::json!({ "error": msg });
                 (StatusCode::BAD_REQUEST, Json(body)).into_response()
             }
+            AppError::Conflict(msg) => {
+                let body = serde_json::json!({ "error": msg });
+                (StatusCode::CONFLICT, Json(body)).into_response()
+            }
         }
     }
 }
 
 // AppError::Internal is the catch-all for `?` on Result<_, String> and similar.
-// NotFound / BadRequest must be constructed explicitly.
+// NotFound / BadRequest / Conflict must be constructed explicitly.
 impl From<String> for AppError {
     fn from(e: String) -> Self {
         AppError::Internal(e)
@@ -319,6 +324,15 @@ async fn handle_get_dictionary() -> Result<impl IntoResponse, AppError> {
     Ok(Json(entries))
 }
 
+/// Refuse a dictionary write while the external dictionary is on.
+fn refuse_when_external(action: &str) -> Result<(), AppError> {
+    let external = crate::external_dictionary::is_enabled();
+    match crate::external_dictionary::external_dictionary_refusal(external, "dictionary", action) {
+        Some(msg) => Err(AppError::Conflict(msg)),
+        None => Ok(()),
+    }
+}
+
 /// Payload for POST /dictionary and PUT /dictionary/{index}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -331,6 +345,7 @@ struct AddEntryPayload {
 async fn handle_add_dictionary(
     Json(payload): Json<AddEntryPayload>,
 ) -> Result<impl IntoResponse, AppError> {
+    refuse_when_external("add")?;
     let entry = crate::dictionary::DictionaryEntry {
         from: payload.from,
         to: payload.to,
@@ -357,6 +372,7 @@ async fn handle_update_dictionary(
     Path(index): Path<usize>,
     Json(payload): Json<AddEntryPayload>,
 ) -> Result<impl IntoResponse, AppError> {
+    refuse_when_external("update")?;
     check_dictionary_index(index)?;
     let entry = crate::dictionary::DictionaryEntry {
         from: payload.from,
@@ -368,6 +384,7 @@ async fn handle_update_dictionary(
 }
 
 async fn handle_delete_dictionary(Path(index): Path<usize>) -> Result<impl IntoResponse, AppError> {
+    refuse_when_external("delete")?;
     check_dictionary_index(index)?;
     crate::dictionary::remove_dictionary_entry(index)?;
     Ok(StatusCode::OK)
@@ -384,6 +401,7 @@ struct ImportPayload {
 async fn handle_import_dictionary(
     Json(payload): Json<ImportPayload>,
 ) -> Result<impl IntoResponse, AppError> {
+    refuse_when_external("import")?;
     let count = crate::dictionary::import_dictionary(payload.json, payload.merge)?;
     Ok(Json(serde_json::json!({ "imported": count })))
 }

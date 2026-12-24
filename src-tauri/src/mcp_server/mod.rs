@@ -14,6 +14,7 @@
 //! - `recording` (start/stop/toggle, mirroring the global hotkey)
 //! - `get_state`, `get_system`, `list_prompts`
 
+use crate::external_dictionary::external_dictionary_refusal;
 use rmcp::{
     ErrorData as McpError, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -158,21 +159,6 @@ fn json_result<T: serde::Serialize>(value: &T) -> Result<CallToolResult, McpErro
 /// Map a core-call error message into an MCP tool error on failure.
 fn core_err(msg: String) -> McpError {
     McpError::internal_error(msg, None)
-}
-
-/// With the external dictionary on, wordhoard's own MCP `dictionary` tool is the
-/// one door onto the household word list, and it signs each write with the agent
-/// that made it (#205). Thoth's `dictionary` tool, and `canonical`'s writes, would
-/// be a second, unsigned door, so they refuse; `canonical` `list` and `suggest`
-/// only read, and `suggest` reads the transcription history only Thoth holds.
-fn external_dictionary_refusal(external: bool, tool: &str, action: &str) -> Option<String> {
-    let writes = tool == "dictionary" || matches!(action, "add" | "update" | "remove");
-    (external && writes).then(|| {
-        format!(
-            "Thoth's `{tool}` {action} is off while the external dictionary is on: the household \
-             word list is wordhoard's, so use wordhoard's MCP `dictionary` tool"
-        )
-    })
 }
 
 fn refuse_when_external(tool: &str, action: &str) -> Result<(), McpError> {

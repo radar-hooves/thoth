@@ -19,8 +19,8 @@ Set the service URL, the device's login and the device's own identity-provider a
 Auth is HTTP Basic.
 
 - **Read** on start, every 60 seconds, and after each local edit.
-- **Write through**: every edit, whatever made it (editor, import, MCP), is sent within about a second as the difference between the last good document and the local lists: removes first, then adds, so a changed row is remove-old, add-new. A failed write stops the sync before the read, so the edit is neither lost nor overwritten; it is retried on the next tick.
-- **Offline**: the last good document (`~/.thoth/external_dictionary_last_good.json`) and the local lists are the working copy. A failed request records the error in the settings pane and changes nothing.
+- **Write through**: every edit, whatever made it (editor, import, MCP), is sent within about a second as the difference between the last good document and the local lists: removes first, then adds, so a changed row is remove-old, add-new. A failed write stops the sync before the read, so the edit is neither lost nor overwritten; it is retried on the next tick. The HTTP control API, like the MCP server, refuses dictionary writes while this is on (`409 Conflict`).
+- **Offline**: the last good document (`~/.thoth/external_dictionary_last_good.json`) and the local lists are the working copy. A failed request records the error in the settings pane and changes nothing. A `dictionary.json` or `canonical_terms.json` that cannot be read stops the sync and publishing, and is left as it is until repaired or deleted; deleted, the list comes back from the last good document.
 
 The rest of this page is the document format, shared by both homes.
 

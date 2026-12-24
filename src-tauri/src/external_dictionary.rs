@@ -18,9 +18,10 @@
 
 use crate::canonical::CanonicalTerm;
 use crate::error::Error;
-use crate::publish::{SharedWordList, basic_auth_header, read_secret, write_secret};
+use crate::publish::{SharedWordList, basic_auth_header, capture_local, read_secret, write_secret};
 use parking_lot::RwLock;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -192,7 +193,7 @@ async fn reconcile(
 // Last good document
 // ---------------------------------------------------------------------------
 
-fn last_good_path() -> PathBuf {
+pub(crate) fn last_good_path() -> PathBuf {
     crate::config::data_dir().join(LAST_GOOD_FILE)
 }
 
@@ -202,7 +203,91 @@ fn load_last_good(path: &Path) -> Option<SharedWordList> {
 
 fn store_doc(path: &Path, doc: &SharedWordList) -> Result<(), String> {
     let body = serde_json::to_string_pretty(doc).map_err(|e| e.to_string())?;
-    std::fs::write(path, body).map_err(|e| format!("Cannot write {}: {e}", path.display()))
+    desktop_shell::secrets::write_private(path, body.as_bytes())
+        .map_err(|e| format!("Cannot write {}: {e}", path.display()))
+}
+
+// ---------------------------------------------------------------------------
+// The list files
+// ---------------------------------------------------------------------------
+
+/// Read a list file. `Err` says why a file that exists cannot be used; it names
+/// no content, so it is safe to log.
+pub(crate) fn load_list<T: DeserializeOwned>(
+    path: &Path,
+    last_good: &Path,
+    from_doc: impl FnOnce(SharedWordList) -> T,
+) -> Result<Option<T>, String> {
+    let error = match std::fs::read_to_string(path) {
+        Ok(content) => match serde_json::from_str(&content) {
+            Ok(list) => return Ok(Some(list)),
+            // serde's own message can quote a value from the file.
+            Err(e) => format!("invalid at line {}, column {}", e.line(), e.column()),
+        },
+        // With an empty list the next sync would send a removal for every entry,
+        // and deleting a damaged file is how a person replaces it.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(load_last_good(last_good).map(from_doc));
+        }
+        Err(e) => e.to_string(),
+    };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Err(format!(
+        "{name} could not be read ({error}). Thoth has left it as it is, and will not sync it \
+         until you repair or delete it."
+    ))
+}
+
+/// A list held in memory beside the state of its file.
+pub(crate) struct Held<T> {
+    /// Empty while the file is damaged.
+    pub(crate) list: T,
+    pub(crate) fault: Option<String>,
+}
+
+impl<T: Default> Held<T> {
+    pub(crate) fn new(loaded: Result<T, String>) -> Self {
+        match loaded {
+            Ok(list) => Self { list, fault: None },
+            Err(fault) => {
+                tracing::error!("{fault}");
+                Self {
+                    list: T::default(),
+                    fault: Some(fault),
+                }
+            }
+        }
+    }
+
+    /// Read a damaged file again, in case it has been repaired.
+    pub(crate) fn reload(&mut self, load: impl FnOnce() -> Result<T, String>) {
+        if self.fault.is_none() {
+            return;
+        }
+        match load() {
+            Ok(list) => {
+                self.list = list;
+                self.fault = None;
+            }
+            Err(fault) => self.fault = Some(fault),
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<(), String> {
+        self.fault.clone().map_or(Ok(()), Err)
+    }
+
+    /// Save `list` and take it as the held one, damaged file or not.
+    pub(crate) fn replace(
+        &mut self,
+        list: T,
+        save: impl FnOnce(&T) -> Result<(), String>,
+    ) -> Result<(), String> {
+        save(&list)?;
+        self.list = list;
+        self.fault = None;
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +334,26 @@ pub fn is_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// With the external dictionary on, wordhoard's own MCP `dictionary` tool is the
+/// one door onto the household word list, and it signs each write with the agent
+/// that made it (#205). Thoth's MCP `dictionary` tool, `canonical`'s writes and
+/// the HTTP dictionary writes would be a second, unsigned door, so they refuse;
+/// `canonical` `list` and `suggest` only read, and `suggest` reads the
+/// transcription history only Thoth holds.
+pub(crate) fn external_dictionary_refusal(
+    external: bool,
+    tool: &str,
+    action: &str,
+) -> Option<String> {
+    let writes = tool == "dictionary" || matches!(action, "add" | "update" | "remove");
+    (external && writes).then(|| {
+        format!(
+            "Thoth's `{tool}` {action} is off while the external dictionary is on: the household \
+             word list is wordhoard's, so use wordhoard's MCP `dictionary` tool"
+        )
+    })
+}
+
 fn device_name(configured: &str) -> String {
     let configured = configured.trim();
     if !configured.is_empty() {
@@ -261,14 +366,6 @@ fn device_name(configured: &str) -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "thoth".to_string())
-}
-
-fn capture_local() -> SharedWordList {
-    SharedWordList {
-        version: 1,
-        entries: crate::dictionary::get_dictionary_entries().unwrap_or_default(),
-        canonical_terms: crate::canonical::get_canonical_terms().unwrap_or_default(),
-    }
 }
 
 /// The app password: from the broker through the credential helper when one is
@@ -326,6 +423,8 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
         }
         return Ok(());
     }
+    // A damaged list file ends the sync before anything is fetched or written.
+    capture_local()?;
     let password = resolve_password(&ext.credential_helper).await?;
     let client = Client::new(
         &ext.url,
@@ -336,7 +435,8 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
 
     let path = last_good_path();
     let base = load_last_good(&path);
-    let local = capture_local();
+    // Taken after the password, so an edit made while the helper ran is in it.
+    let local = capture_local()?;
     if base.is_none() {
         // First adoption replaces the local lists: keep what they were.
         let _ = store_doc(&crate::config::data_dir().join(BEFORE_FILE), &local);
@@ -357,11 +457,11 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
             return record_ok();
         }
     };
-    // Last good first: if the replace fails halfway, the next sync pushes no
-    // phantom diff, it just reads again.
-    store_doc(&path, &doc)?;
+    // Last good last: were it ahead of a local list that failed to write, the
+    // next diff would send removals of the rows just received.
     crate::dictionary::replace_entries(doc.entries.clone()).map_err(|e| e.to_string())?;
-    crate::canonical::replace_terms(doc.canonical_terms).map_err(|e| e.to_string())?;
+    crate::canonical::replace_terms(doc.canonical_terms.clone()).map_err(|e| e.to_string())?;
+    store_doc(&path, &doc)?;
     state().write().etag = Some(tag);
     record_ok()
 }
@@ -639,6 +739,29 @@ mod tests {
         assert_eq!(back.entries[0].from, "teh");
         assert_eq!(back.canonical_terms[0].term, "LiteLLM");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_absent_list_loads_from_last_good_and_a_damaged_one_names_no_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.json");
+        let last_good = dir.path().join(LAST_GOOD_FILE);
+        let load = || load_list(&path, &last_good, |d| d.entries);
+        assert_eq!(load(), Ok(None));
+
+        store_doc(&last_good, &doc(vec![entry("teh", "the")], vec![])).unwrap();
+        let entries: Vec<DictionaryEntry> = serde_json::from_value(json!([
+            {"from":"teh","to":"the","caseSensitive":false}
+        ]))
+        .unwrap();
+        assert_eq!(load(), Ok(Some(entries)));
+
+        for damaged in [&b""[..], b"\"private\"", b"\xff"] {
+            std::fs::write(&path, damaged).unwrap();
+            let fault = load().unwrap_err();
+            assert!(fault.starts_with("dictionary.json could not be read"));
+            assert!(!fault.contains("private"), "{fault}");
+        }
     }
 
     /// The proof against the real service: add a harmless term, read it back,

@@ -68,7 +68,7 @@ curl -H "Authorization: Bearer $TOKEN" "$BASE/dictionary"
 curl -H "Authorization: Bearer $TOKEN" "$BASE/prompts"
 ```
 
-Writes use the matching verbs (for example `POST /dictionary` to add an entry, `PATCH /settings` to change a setting, `POST /transcribe` to queue a file). If a request is missing or has the wrong token it returns an authentication error; if the port is already in use, Thoth surfaces the error rather than failing silently.
+Writes use the matching verbs (for example `POST /dictionary` to add an entry, `PATCH /settings` to change a setting, `POST /transcribe` to queue a file). While the external dictionary is on, dictionary writes are refused with `409 Conflict`; while `dictionary.json` cannot be read, dictionary requests return an error saying so and the file is left as it is, except by an import that replaces the whole list. If a request is missing or has the wrong token it returns an authentication error; if the port is already in use, Thoth surfaces the error rather than failing silently.
 
 ## Turning it off
 

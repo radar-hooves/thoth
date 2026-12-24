@@ -19,7 +19,7 @@ Two things worth knowing about how matching works:
 
 Replacements are literal text, not patterns; there is no regular-expression or wildcard support. The list is applied top to bottom on every transcription before any AI enhancement runs.
 
-The flat dictionary is stored at `~/.thoth/dictionary.json`.
+The flat dictionary is stored at `~/.thoth/dictionary.json`. If that file or the registry's cannot be read, Thoth leaves it as it is, says why, and dictates without that list until you repair or delete it.
 
 ## Layer two: the canonical term registry
 
@@ -57,7 +57,7 @@ The registry is stored at `~/.thoth/canonical_terms.json`.
 
 ## How your existing dictionary migrates
 
-You do not have to rebuild anything. The first time the canonical registry runs and finds no registry file, it seeds itself from your existing flat dictionary. Entries that share the same "to" value are grouped into a single canonical term, with the various "from" values attached as its aliases. Every seeded term is given the AliasOnly policy, so behaviour is unchanged on day one. The seeded registry is then saved, so this happens only once.
+You do not have to rebuild anything. The first time the canonical registry runs and finds no registry file, it takes the last synced list if there is one, and otherwise seeds itself from your existing flat dictionary. Entries that share the same "to" value are grouped into a single canonical term, with the various "from" values attached as its aliases. Every seeded term is given the AliasOnly policy, so behaviour is unchanged on day one. The seeded registry is then saved, so this happens only once.
 
 From there you can opt individual terms into the Phonetic or Conservative policy as you decide which ones are safe to match more aggressively. Your flat dictionary is left in place and still applies first.
 
