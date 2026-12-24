@@ -1034,12 +1034,18 @@ pub fn suggest_aliases_from_history(
 // Tauri commands
 // ---------------------------------------------------------------------------
 
-/// Replace every term (the external dictionary's list becoming the local one).
-pub(crate) fn replace_terms(terms: Vec<CanonicalTerm>) -> Result<(), Error> {
-    get_registry()
-        .write()
-        .replace(CanonicalRegistry { terms }, save_registry)
-        .map_err(Error::from)
+/// Replace every term (the external dictionary's list becoming the local one),
+/// unless they are no longer `seen`. `false` when they were left.
+pub(crate) fn replace_terms(
+    seen: &[CanonicalTerm],
+    terms: Vec<CanonicalTerm>,
+) -> Result<bool, Error> {
+    let mut held = get_registry().write();
+    if held.list.terms != seen {
+        return Ok(false);
+    }
+    held.replace(CanonicalRegistry { terms }, save_registry)?;
+    Ok(true)
 }
 
 /// Return all registered canonical terms.

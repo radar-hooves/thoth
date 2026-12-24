@@ -76,12 +76,18 @@ fn save_dictionary(dictionary: &Dictionary) -> Result<(), String> {
     Ok(())
 }
 
-/// Replace every entry (the external dictionary's list becoming the local one).
-pub(crate) fn replace_entries(entries: Vec<DictionaryEntry>) -> Result<(), Error> {
-    get_dictionary()
-        .write()
-        .replace(Dictionary { entries }, save_dictionary)
-        .map_err(Error::from)
+/// Replace every entry (the external dictionary's list becoming the local one),
+/// unless they are no longer `seen`. `false` when they were left.
+pub(crate) fn replace_entries(
+    seen: &[DictionaryEntry],
+    entries: Vec<DictionaryEntry>,
+) -> Result<bool, Error> {
+    let mut held = get_dictionary().write();
+    if held.list.entries != seen {
+        return Ok(false);
+    }
+    held.replace(Dictionary { entries }, save_dictionary)?;
+    Ok(true)
 }
 
 /// Get all dictionary entries

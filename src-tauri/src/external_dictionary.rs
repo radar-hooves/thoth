@@ -516,12 +516,24 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
             return record_ok();
         }
     };
+    // A list edited while this waited is kept; its base is what was sent, so the
+    // next sync sends just that edit.
+    let mut base = local.clone();
+    let entries = crate::dictionary::replace_entries(&local.entries, doc.entries.clone())
+        .map_err(|e| e.to_string())?;
+    if entries {
+        base.entries = doc.entries;
+    }
+    let terms =
+        crate::canonical::replace_terms(&local.canonical_terms, doc.canonical_terms.clone())
+            .map_err(|e| e.to_string())?;
+    if terms {
+        base.canonical_terms = doc.canonical_terms;
+    }
     // Last good last: were it ahead of a local list that failed to write, the
     // next diff would send removals of the rows just received.
-    crate::dictionary::replace_entries(doc.entries.clone()).map_err(|e| e.to_string())?;
-    crate::canonical::replace_terms(doc.canonical_terms.clone()).map_err(|e| e.to_string())?;
-    store_last_good(drops, &doc)?;
-    state().write().etag = Some(tag);
+    store_last_good(drops, &base)?;
+    state().write().etag = (entries && terms).then_some(tag);
     record_ok()
 }
 
@@ -836,6 +848,57 @@ mod tests {
             assert!(fault.starts_with("dictionary.json could not be read"));
             assert!(!fault.contains("private"), "{fault}");
         }
+    }
+
+    /// Drives the real `sync_once`: both lists are edited while the read waits.
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn an_edit_made_while_a_sync_waits_survives_and_is_sent_next() {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: only `#[serial]` tests touch THOTH_DATA_DIR.
+        unsafe { std::env::set_var("THOTH_DATA_DIR", dir.path()) };
+        let held = capture_local().unwrap();
+        crate::dictionary::replace_entries(&held.entries, vec![]).unwrap();
+        crate::canonical::replace_terms(&held.canonical_terms, vec![]).unwrap();
+        store_doc(&last_good_path(), &doc(vec![], vec![])).unwrap();
+        let mut server = mockito::Server::new_async().await;
+        crate::config::patch_config(json!({"external_dictionary":{
+            "enabled":true,"url":server.url(),"credential_helper":"echo p","device":"huginn"
+        }}))
+        .unwrap();
+        server
+            .mock("GET", "/api/dictionary/word-list")
+            .with_status(200)
+            .with_header("etag", "\"n\"")
+            .with_body_from_request(|_| {
+                // Refused as a duplicate by the second read.
+                let _ = crate::dictionary::add_dictionary_entry(entry("foo", "bar"));
+                let _ = crate::canonical::add_canonical_term(term("Mine"));
+                DOC.into()
+            })
+            .create_async()
+            .await;
+        let post = server
+            .mock("POST", "/api/dictionary/changes")
+            .match_body(mockito::Matcher::Json(json!({"changes":[
+                {"kind":"entry","op":"add","from":"foo","to":"bar","caseSensitive":false},
+                term_add(&term("Mine")),
+            ]})))
+            .create_async()
+            .await;
+
+        sync_once(true).await.unwrap();
+        let kept = capture_local().unwrap();
+        sync_once(true).await.unwrap();
+
+        crate::config::patch_config(json!({"external_dictionary":
+            Config::default().external_dictionary}))
+        .unwrap();
+        // SAFETY: as above.
+        unsafe { std::env::remove_var("THOTH_DATA_DIR") };
+        assert_eq!(kept.entries, [entry("foo", "bar")]);
+        assert_eq!(kept.canonical_terms, [term("Mine")]);
+        post.assert_async().await;
     }
 
     /// The proof against the real service: add a harmless term, read it back,
