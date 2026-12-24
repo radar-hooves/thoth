@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - **Dictionary export writes its file.** The app lacked the permission to save it.
-- **A shortcut another app holds is named at launch**, instead of doing nothing when pressed.
+- **A shortcut the system refuses at launch is named**, instead of doing nothing when pressed.
 - **History search finds dates again**, by weekday or as DD/MM/YYYY.
 - **The menu bar and Settings keep up.** A downloaded or removed model updates the menu bar, deleting all data updates the model list, and turning on AI rewrite from the menu bar checks the connection.
 
@@ -64,7 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- **One dictation cleanup stage.** Numbers, times, dates, money, units and phone numbers are written the Australian way, fillers and the recogniser's trailing artefacts are dropped, and US spelling becomes Australian, by the same grammar the Rootstock keyboard runs (pinned in `src-tauri/data/dictation-itn/PIN`). It adds 1 to 16 ms for 36 to 341 words and runs before the text reaches the cursor. The Remove filler sounds, Australian spelling and Convert spoken numbers settings are gone, replaced by one **Dictation cleanup** switch: on by default, one switch for the whole stage.
+- **One dictation cleanup stage.** Numbers, times, dates, money, units and phone numbers are written the Australian way, fillers and the recogniser's trailing artefacts are dropped, and US spelling becomes Australian, by one grammar (pinned in `src-tauri/data/dictation-itn/PIN`). It adds 1 to 16 ms for 36 to 341 words and runs before the text reaches the cursor. The Remove filler sounds, Australian spelling and Convert spoken numbers settings are gone, replaced by one **Dictation cleanup** switch: on by default, one switch for the whole stage.
 
 ## [2026.12.2] - 2026-12-13
 
@@ -139,7 +139,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- **Use a shared dictionary service as your word list.** Settings → Integrations → External dictionary (off by default) makes a service such as wordhoard the source of truth for both lists: Thoth reads it on start and on change, writes every edit through, and keeps the last good copy when offline. Word list publishing pauses while it is on; see [docs/word-list-publish.md](docs/word-list-publish.md).
+- **Use a shared dictionary service as your word list.** Settings → Integrations → External dictionary (off by default) makes that service the source of truth for both lists: Thoth reads it on start and on change, writes every edit through, and keeps the last good copy when offline. Word list publishing pauses while it is on; see [docs/word-list-publish.md](docs/word-list-publish.md).
 
 ## [2026.11.5] - 2026-11-13
 
@@ -200,7 +200,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- **The About window and notifications now come from the household's shared design layer.** About lists the version, links and a "Copy diagnostics" button; toasts appear top-right in the shared style. The Telemetry card now says whether the exporter actually started, separately from whether an endpoint is set.
+- **The About window and notifications now come from a shared design layer.** About lists the version, links and a "Copy diagnostics" button; toasts appear top-right in the shared style. The Telemetry card now says whether the exporter actually started, separately from whether an endpoint is set.
 - **Mac builds are signed with one stable certificate, and each release is checked before it is published.**
 
 ### Fixed
@@ -217,7 +217,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- **Thoth's telemetry now runs on the household's shared telemetry plugin, and every command still reports its timing.** If you send telemetry to your own collector, the traces, the failure events and the memory/CPU samples from the last release carry on as before, now including the 85 commands that had briefly dropped out of the trace. The telemetry fields in Settings → Integrations work the same way.
+- **Thoth's telemetry now runs on a shared telemetry plugin, and every command still reports its timing.** If you send telemetry to your own collector, the traces, the failure events and the memory/CPU samples from the last release carry on as before, now including the 85 commands that had briefly dropped out of the trace. The telemetry fields in Settings → Integrations work the same way.
 - **Thoth is built against the factory's latest shared kit** (app-factory v2026.9.34), so it picks up that kit's fixes.
 
 ### Fixed
