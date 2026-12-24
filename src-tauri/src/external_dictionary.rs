@@ -12,14 +12,17 @@
 //!   the local lists, so an edit made offline is sent when the service returns.
 //! - **Offline** the last good document stays on disk and is the local list;
 //!   a failed request records the error and changes nothing.
+//! - **Off** a change to the lists drops the last good document, so turning it
+//!   on again adopts the service's list and sends nothing.
 //!
 //! Basic auth with the Mac's own app password, held in an owner-only file like
 //! the WebDAV one. The wire contract is in `docs/word-list-publish.md`.
 
 use crate::canonical::CanonicalTerm;
+use crate::config::Config;
 use crate::error::Error;
 use crate::publish::{SharedWordList, basic_auth_header, capture_local, read_secret, write_secret};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -323,9 +326,54 @@ fn wake() -> &'static tokio::sync::Notify {
     WAKE.get_or_init(tokio::sync::Notify::new)
 }
 
-/// A local list changed; write it through. Cheap and harmless when the mode is off.
+/// A local list changed; write it through, or with the mode off drop the base it
+/// would be diffed against. Takes neither `SYNC` nor a list lock: the caller
+/// holds one.
 pub fn notify_local_change() {
+    drop_last_good_if_off();
     wake().notify_one();
+}
+
+/// Counts the drops, so that a sync in flight across one keeps nothing.
+static DROPS: Mutex<u64> = Mutex::new(0);
+
+/// Off in memory and on disk: a config that failed to load reads as the default
+/// in memory, which is off.
+fn is_off() -> bool {
+    crate::config::get_config().is_ok_and(|c| !c.external_dictionary.enabled)
+        && file_says_off(&crate::config::get_config_path())
+}
+
+/// A missing file is the default, off; one that cannot be read is not.
+fn file_says_off(path: &Path) -> bool {
+    match std::fs::read_to_string(path) {
+        Ok(body) => {
+            serde_json::from_str::<Config>(&body).is_ok_and(|c| !c.external_dictionary.enabled)
+        }
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+fn drop_last_good_if_off() {
+    if !is_off() {
+        return;
+    }
+    let mut drops = DROPS.lock();
+    *drops += 1;
+    if let Err(e) = std::fs::remove_file(last_good_path())
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("Cannot remove the last good word list: {e}");
+    }
+}
+
+/// Store the base, unless it has been dropped since `seen`.
+fn store_last_good(seen: u64, doc: &SharedWordList) -> Result<(), String> {
+    let drops = DROPS.lock();
+    if *drops != seen {
+        return Ok(());
+    }
+    store_doc(&last_good_path(), doc)
 }
 
 pub fn is_enabled() -> bool {
@@ -418,6 +466,8 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
     let cfg = crate::config::get_config().map_err(|e| format!("Cannot read the config: {e}"))?;
     let ext = &cfg.external_dictionary;
     if !ext.enabled || ext.url.trim().is_empty() {
+        // Covers a list file edited by hand while the app was closed.
+        drop_last_good_if_off();
         if require_ready {
             return Err("The external dictionary is off, or has no URL set".to_string());
         }
@@ -433,10 +483,14 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
         &device_name(&ext.device),
     )?;
 
-    let path = last_good_path();
-    let base = load_last_good(&path);
+    let drops = *DROPS.lock();
+    let base = load_last_good(&last_good_path());
     // Taken after the password, so an edit made while the helper ran is in it.
     let local = capture_local()?;
+    // Dropped in between: `base` would be diffed against edits made while off.
+    if *DROPS.lock() != drops {
+        return Ok(());
+    }
     if base.is_none() {
         // First adoption replaces the local lists: keep what they were.
         let _ = store_doc(&crate::config::data_dir().join(BEFORE_FILE), &local);
@@ -447,12 +501,17 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
         None
     };
     let outcome = reconcile(&client, base.as_ref(), &local, etag.as_deref()).await?;
+    // Turned off while this waited: the answer is stale, and so is the base.
+    drop_last_good_if_off();
+    if *DROPS.lock() != drops {
+        return Ok(());
+    }
 
     let (doc, tag) = match outcome.fetched {
         Some(fetched) => fetched,
         None => {
             if outcome.pushed {
-                store_doc(&path, &local)?;
+                store_last_good(drops, &local)?;
             }
             return record_ok();
         }
@@ -461,7 +520,7 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
     // next diff would send removals of the rows just received.
     crate::dictionary::replace_entries(doc.entries.clone()).map_err(|e| e.to_string())?;
     crate::canonical::replace_terms(doc.canonical_terms.clone()).map_err(|e| e.to_string())?;
-    store_doc(&path, &doc)?;
+    store_last_good(drops, &doc)?;
     state().write().etag = Some(tag);
     record_ok()
 }
@@ -563,6 +622,21 @@ mod tests {
         Client::new(&server.url(), "u", "p", "huginn").unwrap()
     }
     const DOC: &str = r#"{"version":1,"entries":[{"from":"teh","to":"the","caseSensitive":false}],"canonicalTerms":[{"term":"LiteLLM","aliases":["lite llm"]},{"term":"Null","aliases":[],"policy":"aliasOnly","maxWords":null,"threshold":null}]}"#;
+
+    #[test]
+    fn only_a_readable_or_absent_config_counts_as_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        assert!(file_says_off(&path), "absent");
+        let mut config = Config::default();
+        for enabled in [false, true] {
+            config.external_dictionary.enabled = enabled;
+            std::fs::write(&path, serde_json::to_string(&config).unwrap()).unwrap();
+            assert_eq!(file_says_off(&path), !enabled);
+        }
+        std::fs::write(&path, r#"{"external_dictionary":{"#).unwrap();
+        assert!(!file_says_off(&path), "damaged");
+    }
 
     #[test]
     fn diff_is_removes_then_adds_and_empty_when_equal() {
