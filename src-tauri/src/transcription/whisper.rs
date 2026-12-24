@@ -259,11 +259,6 @@ pub fn get_whisper_model_path(model_id: &str) -> PathBuf {
     get_whisper_model_directory().join(format!("{}.bin", model_id))
 }
 
-/// Check if a whisper model is downloaded
-pub fn is_whisper_model_downloaded(model_id: &str) -> bool {
-    get_whisper_model_path(model_id).exists()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

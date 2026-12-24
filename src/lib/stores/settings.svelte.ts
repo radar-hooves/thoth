@@ -31,7 +31,7 @@ export function createSettingsStore() {
   let resolution = $state<InputResolution | null>(null);
   let isLoadingDevices = $state<boolean>(false);
   let error = $state<string | null>(null);
-  let isInitialised = $state<boolean>(false);
+  let isInitialised = false;
   let deviceChangedUnlisten: UnlistenFn | null = null;
   let devicesChangedUnlisten: UnlistenFn | null = null;
   let promptChangedUnlisten: UnlistenFn | null = null;
@@ -158,9 +158,6 @@ export function createSettingsStore() {
     },
     get error() {
       return error;
-    },
-    get isInitialised() {
-      return isInitialised;
     },
     loadAudioDevices,
     selectAudioDevice,

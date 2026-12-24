@@ -25,7 +25,7 @@ use super::format::AudioConverter;
 use super::ring_buffer::AudioRingBuffer;
 use super::speech_gate::{GateConfig, SpeechGate, speech_activity};
 use anyhow::{Result, anyhow};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use crossbeam_channel::{Receiver, Sender};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -406,15 +406,6 @@ impl AudioRecorder {
     // need the split lifecycle.
     // -------------------------------------------------------------------------
 
-    /// Start recording from the default input device (legacy single-call API).
-    pub fn start_default(&mut self, output_path: &Path) -> Result<()> {
-        let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or_else(|| anyhow!("No default input device available"))?;
-        self.start(&device, output_path, None)
-    }
-
     /// Start recording from a specific device (legacy single-call API).
     pub fn start(
         &mut self,
@@ -598,6 +589,7 @@ fn write_audio_to_file(
 mod tests {
     use super::*;
     use crate::audio::speech_gate::speech_activity;
+    use cpal::traits::HostTrait;
     use std::fs;
     use tempfile::tempdir;
 
@@ -733,7 +725,7 @@ mod tests {
     /// temporary one, so the user's config and models are never written.
     #[cfg(feature = "parakeet")]
     #[test]
-    #[ignore]
+    #[ignore = "needs THOTH_LIVE_BENCH_DIR and the streaming model"]
     #[serial_test::serial]
     fn two_pass_latency() {
         use crate::transcription::live::{LiveDecoder, LiveSession, LiveText};
@@ -847,7 +839,7 @@ mod tests {
     /// `THOTH_IM_FILE=<audio> THOTH_IM_OUT=<file> THOTH_IM_SHOTS=<dir>`.
     #[cfg(all(target_os = "macos", feature = "parakeet"))]
     #[test]
-    #[ignore]
+    #[ignore = "needs a display, the input method and a model"]
     #[serial_test::serial]
     fn input_method_on_the_real_path() {
         use crate::platform::input_method::driver;

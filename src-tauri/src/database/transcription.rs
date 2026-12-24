@@ -263,8 +263,7 @@ fn delete_transcription_with_conn(
     tracing::debug!("Deleted transcription: {}", id);
 
     // Remove the audio file only when no DB row still references it.
-    // Removal is best-effort; any file left behind is recovered by
-    // reconcile_orphaned_recordings on the next explicit sweep.
+    // Removal is best-effort.
     if let Some(path) = audio_path {
         if remaining_refs == 0 {
             match std::fs::remove_file(&path) {
@@ -318,8 +317,7 @@ fn delete_all_transcriptions_with_conn(
 
     tracing::info!("Deleted all transcriptions ({} rows)", rows_affected);
 
-    // Filesystem removal is best-effort after commit; any file that survives
-    // a crash here will be cleaned up by reconcile_orphaned_recordings.
+    // Filesystem removal is best-effort after commit.
     for path in &audio_paths {
         match std::fs::remove_file(path) {
             Ok(()) => tracing::debug!("Removed audio file: {}", path),
@@ -331,109 +329,6 @@ fn delete_all_transcriptions_with_conn(
     }
 
     Ok(rows_affected)
-}
-
-/// Returns the recordings directory (~/.thoth/Recordings/).
-fn recordings_dir() -> std::path::PathBuf {
-    crate::config::data_dir().join("Recordings")
-}
-
-/// Scans ~/.thoth/Recordings/ for WAV files that are not referenced by any
-/// DB row and removes them, returning a count and bytes freed.
-pub fn reconcile_orphaned_recordings() -> Result<ReconcileResult, DatabaseError> {
-    let conn = connection()?;
-    reconcile_orphaned_recordings_with_conn(&conn, &recordings_dir())
-}
-
-/// Inner implementation used by tests.
-///
-/// `dir` is the recordings directory to scan. Passing it explicitly avoids the
-/// footgun where a test or in-memory connection would scan (and potentially
-/// delete files from) the real ~/.thoth/Recordings/ directory.
-fn reconcile_orphaned_recordings_with_conn(
-    conn: &rusqlite::Connection,
-    dir: &std::path::Path,
-) -> Result<ReconcileResult, DatabaseError> {
-    if !dir.exists() {
-        return Ok(ReconcileResult {
-            removed_count: 0,
-            bytes_freed: 0,
-        });
-    }
-
-    // Build canonicalised set of DB-referenced audio paths.
-    // Canonicalisation normalises trailing slashes, symlinks, and
-    // home-directory representations so a referenced file is never
-    // mistakenly identified as an orphan due to path format differences.
-    let mut stmt = conn
-        .prepare("SELECT DISTINCT audio_path FROM transcriptions WHERE audio_path IS NOT NULL")?;
-    let referenced: std::collections::HashSet<std::path::PathBuf> = stmt
-        .query_map([], |row| row.get::<_, String>(0))?
-        .filter_map(|r| r.ok())
-        .filter_map(|s| std::fs::canonicalize(&s).ok())
-        .collect();
-
-    let mut removed_count: u32 = 0;
-    let mut bytes_freed: u64 = 0;
-
-    let entries = std::fs::read_dir(dir).map_err(DatabaseError::DirectoryRead)?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let is_wav = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("wav"))
-            .unwrap_or(false);
-        if !is_wav || !path.is_file() {
-            continue;
-        }
-
-        // Canonicalise the disk path before comparing. If canonicalisation
-        // fails (e.g. a broken symlink), skip the entry — never delete on doubt.
-        let canon = match std::fs::canonicalize(&path) {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!(
-                    "Skipping unresolvable path during reconcile ({}): {}",
-                    path.display(),
-                    e
-                );
-                continue;
-            }
-        };
-
-        if referenced.contains(&canon) {
-            continue;
-        }
-
-        let path_str = path.to_string_lossy().to_string();
-        let size = path.metadata().map(|m| m.len()).unwrap_or(0);
-        // Removal is best-effort; a crash here leaves the file as an orphan
-        // that will be cleaned on the next reconcile call.
-        match std::fs::remove_file(&path) {
-            Ok(()) => {
-                tracing::info!("Orphan removed: {}", path_str);
-                removed_count += 1;
-                bytes_freed += size;
-            }
-            Err(e) => tracing::warn!("Failed to remove orphan {}: {}", path_str, e),
-        }
-    }
-
-    Ok(ReconcileResult {
-        removed_count,
-        bytes_freed,
-    })
-}
-
-/// Result returned by `reconcile_orphaned_recordings`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReconcileResult {
-    /// Number of orphaned WAV files removed.
-    pub removed_count: u32,
-    /// Total bytes freed.
-    pub bytes_freed: u64,
 }
 
 /// Lists all transcriptions, ordered by creation date (newest first).
@@ -689,7 +584,6 @@ pub fn get_transcription_stats_cmd() -> Result<TranscriptionStats, Error> {
 }
 
 /// Retrieves a transcription by its ID.
-#[tauri::command]
 pub fn get_transcription_by_id(id: String) -> Result<Option<Transcription>, Error> {
     get_transcription(&id).map_err(|e| {
         tracing::error!("Failed to get transcription {}: {}", id, e);
@@ -904,58 +798,6 @@ mod tests {
         assert_eq!(count, 2);
         assert!(!wav1.exists());
         assert!(!wav2.exists());
-    }
-
-    // -------------------------------------------------------------------------
-    // reconcile_orphaned_recordings
-    // -------------------------------------------------------------------------
-
-    /// Files not referenced by any row are removed; referenced files are kept.
-    #[test]
-    fn test_reconcile_removes_orphans_keeps_referenced() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let orphan = dir.path().join("orphan.wav");
-        let referenced = dir.path().join("referenced.wav");
-        std::fs::write(&orphan, b"RIFF").expect("write orphan");
-        std::fs::write(&referenced, b"RIFF").expect("write referenced");
-
-        let conn = make_test_db();
-        insert_row(&conn, "id-ref", Some(referenced.to_str().unwrap()));
-
-        let result = reconcile_orphaned_recordings_with_conn(&conn, dir.path()).expect("reconcile");
-
-        assert_eq!(result.removed_count, 1, "one orphan should be removed");
-        assert!(!orphan.exists(), "orphan should be gone");
-        assert!(referenced.exists(), "referenced file should survive");
-        assert!(result.bytes_freed > 0);
-    }
-
-    /// A referenced file stored with a path that differs only in representation
-    /// (e.g. via a symlink to the same tempdir) must NOT be deleted.
-    #[test]
-    fn test_reconcile_keeps_referenced_via_symlink_path() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let real_file = dir.path().join("rec.wav");
-        std::fs::write(&real_file, b"RIFF").expect("write wav");
-
-        // Create a symlink directory that resolves to the same tempdir.
-        let link_dir = tempfile::tempdir().expect("link tempdir");
-        let link_path = link_dir.path().join("rec_link.wav");
-        std::os::unix::fs::symlink(&real_file, &link_path).expect("symlink");
-
-        let conn = make_test_db();
-        // Store the path via the symlink; the file on disk is in `dir`.
-        insert_row(&conn, "id-via-link", Some(link_path.to_str().unwrap()));
-
-        // Reconcile against the real directory; the file must not be deleted
-        // because its canonicalised path matches the DB entry's canonical path.
-        let result = reconcile_orphaned_recordings_with_conn(&conn, dir.path()).expect("reconcile");
-
-        assert_eq!(
-            result.removed_count, 0,
-            "file referenced via symlink path must not be removed"
-        );
-        assert!(real_file.exists(), "real file must survive");
     }
 
     // -------------------------------------------------------------------------

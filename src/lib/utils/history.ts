@@ -50,6 +50,12 @@ export function dayLabel(date: Date, now = new Date()): string {
   });
 }
 
+/** Weekday name and DD/MM/YYYY, for search. */
+function searchDate(date: Date): string {
+  const parts = { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' } as const;
+  return date.toLocaleDateString('en-AU', parts).toLowerCase();
+}
+
 export function isFiltering(query: HistoryQuery): boolean {
   return query.text.trim() !== '' || query.filter !== 'all' || query.from !== '' || query.to !== '';
 }
@@ -72,7 +78,8 @@ export function filterRecords(
     return (
       !needle ||
       record.text.toLowerCase().includes(needle) ||
-      dayLabel(record.timestamp, now).toLowerCase().includes(needle)
+      dayLabel(record.timestamp, now).toLowerCase().includes(needle) ||
+      searchDate(record.timestamp).includes(needle)
     );
   });
 }

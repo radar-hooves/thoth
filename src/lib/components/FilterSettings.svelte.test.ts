@@ -16,7 +16,6 @@ async function mount(dictationCleanup: boolean) {
       ? {
           transcription: {
             dictationCleanup,
-            appendTrailingSpace: false,
             autoSubmit: 'off',
           },
         }

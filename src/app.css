@@ -24,8 +24,7 @@
   every --ds-color-* the shadcn semantic surface reads is set here.
   --ds-color-surface-1 is muted/secondary, -2 is card and -3 is popover.
 
-  The sidebar and chart tokens are Thoth's own: @poodle64/ui ships no sidebar
-  or chart component.
+  The chart tokens are Thoth's own: @poodle64/ui ships no chart component.
 */
 :root {
   --ds-color-background: oklch(0.973 0.007 88.6);
@@ -81,28 +80,7 @@
   --chart-3: oklch(0.832 0.145 93.2);
 }
 
-:root,
-.dark {
-  --sidebar: var(--ds-color-surface-1);
-  --sidebar-foreground: var(--ds-color-foreground);
-  --sidebar-primary: var(--ds-color-primary);
-  --sidebar-primary-foreground: var(--ds-color-primary-foreground);
-  --sidebar-accent: var(--ds-color-surface-2);
-  --sidebar-accent-foreground: var(--ds-color-foreground);
-  --sidebar-border: var(--ds-color-border);
-  --sidebar-ring: var(--ds-color-ring);
-}
-
 @theme inline {
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
 }

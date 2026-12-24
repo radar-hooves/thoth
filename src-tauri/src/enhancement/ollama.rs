@@ -44,9 +44,6 @@ fn context_window(prompt: &str) -> usize {
 #[derive(Debug, Deserialize)]
 struct GenerateResponse {
     response: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    done: bool,
 }
 
 /// Response from Ollama tags endpoint
@@ -121,11 +118,6 @@ impl OllamaClient {
             client: crate::http_client(),
             timeout,
         }
-    }
-
-    /// Get the configured timeout
-    pub fn timeout(&self) -> Duration {
-        self.timeout
     }
 
     /// Check if Ollama server is available
@@ -364,11 +356,5 @@ mod tests {
         let prompt = "a".repeat(9686);
         let window_tokens = context_window(&prompt);
         assert!(window_tokens > estimate_tokens(prompt.len()));
-    }
-
-    #[test]
-    fn test_timeout_getter() {
-        let client = OllamaClient::with_config("http://localhost:11434", 45);
-        assert_eq!(client.timeout().as_secs(), 45);
     }
 }

@@ -88,7 +88,7 @@
   let isSavingPublish = $state(false);
   let isPublishingNow = $state(false);
 
-  // External dictionary (wordhoard). Same write-only password field.
+  // External dictionary (word-list service). Same write-only password field.
   let extStatus = $state<ExternalDictionaryStatus | null>(null);
   let extPassword = $state('');
   let isSavingExt = $state(false);
@@ -505,7 +505,7 @@
         'Service URL',
         configStore.externalDictionary.url,
         (v) => configStore.updateExternalDictionary('url', v),
-        { type: 'url', placeholder: 'https://wordhoard.example' }
+        { type: 'url', placeholder: 'https://words.example' }
       )}
       {@render field('Username', configStore.externalDictionary.username, (v) =>
         configStore.updateExternalDictionary('username', v)

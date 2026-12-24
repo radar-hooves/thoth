@@ -29,6 +29,8 @@ pub mod pipeline;
 pub mod platform;
 pub mod publish;
 pub mod recording_indicator;
+#[cfg(test)]
+mod shared_list_fixtures;
 pub mod shortcuts;
 pub mod sound;
 pub mod storage;
@@ -36,8 +38,6 @@ pub mod telemetry_metrics;
 pub mod text_insert;
 pub mod transcription;
 pub mod tray;
-#[cfg(test)]
-mod wordhoard_fixtures;
 
 /// Register a single shortcut, using keyboard_service for standalone modifiers
 fn register_single_shortcut(
@@ -332,6 +332,7 @@ pub fn run() {
             desktop_shell::guard_tray(|| tray::setup_tray(app));
 
             // Load config and register shortcuts
+            let mut refused = Vec::new();
             if let Ok(cfg) = config::get_config() {
                 // The behaviour-shaping settings only — never a dictionary
                 // entry, a custom prompt's text, or anything that names a
@@ -354,7 +355,7 @@ pub fn run() {
 
                 // Register shortcuts from config
                 let app_handle = app.handle().clone();
-                register_shortcuts_from_config(&app_handle, &cfg);
+                refused = register_shortcuts_from_config(&app_handle, &cfg);
 
                 // On Linux/Wayland with no usable typing tool installed, advise
                 // the user once so text insertion does not silently fall back
@@ -477,11 +478,11 @@ pub fn run() {
             // no network.
             publish::spawn_publish_loop();
 
-            // With the external dictionary on, wordhoard is the source of truth
+            // With the external dictionary on, its service is the source of truth
             // for both lists; off, the loop only checks the config each wake.
             external_dictionary::spawn_sync_loop();
 
-            report_damaged_word_list(app.handle().clone());
+            report_startup_faults(app.handle().clone(), refused);
 
             audio::watch::start();
 
@@ -509,16 +510,9 @@ pub fn run() {
                 audio::device::resolve_input_device,
                 audio::preview::start_audio_preview,
                 audio::preview::stop_audio_preview,
-                audio::start_recording,
-                audio::stop_recording,
-                audio::is_recording,
                 // Transcription
                 transcription::init_transcription,
-                transcription::transcribe_file,
-                transcription::get_transcription_backend,
                 transcription::get_model_directory,
-                transcription::get_whisper_model_directory,
-                transcription::is_whisper_model_downloaded,
                 transcription::set_selected_model_id,
                 transcription::init_fluidaudio_transcription,
                 transcription::apply_live_words,
@@ -534,13 +528,11 @@ pub fn run() {
                 enhancement::list_ollama_models,
                 enhancement::check_openai_compat_available,
                 enhancement::list_openai_compat_models,
-                enhancement::enhance_text,
                 // Prompt Templates
                 enhancement::prompts::get_all_prompts,
                 enhancement::prompts::save_custom_prompt_cmd,
                 enhancement::prompts::delete_custom_prompt_cmd,
                 // Database
-                database::transcription::get_transcription_by_id,
                 database::transcription::list_all_transcriptions,
                 database::transcription::delete_transcription_by_id,
                 database::transcription::delete_all_transcriptions_cmd,
@@ -572,17 +564,6 @@ pub fn run() {
                 dictionary::remove_dictionary_entry,
                 dictionary::import_dictionary,
                 dictionary::export_dictionary,
-                dictionary::apply_dictionary_to_text,
-                // Canonical terms
-                canonical::get_canonical_terms,
-                canonical::add_canonical_term,
-                canonical::update_canonical_term,
-                canonical::remove_canonical_term,
-                // Text insertion
-                text_insert::insert_text,
-                text_insert::insert_text_by_typing,
-                text_insert::insert_text_by_paste,
-                // Clipboard
                 // Sound feedback
                 sound::play_error_sound,
                 sound::are_sounds_enabled,
@@ -590,8 +571,6 @@ pub fn run() {
                 sound::get_sound_volume,
                 sound::set_sound_volume,
                 // Pipeline (full recording -> transcription -> output flow)
-                pipeline::pipeline_start_recording,
-                pipeline::pipeline_stop_and_process,
                 pipeline::pipeline_transcribe_file,
                 pipeline::pipeline_retranscribe,
                 pipeline::pipeline_cancel,
@@ -630,28 +609,60 @@ pub fn run() {
         .run(|app, event| desktop_shell::window::on_run_event(app, "history", &event));
 }
 
-/// Say once, at startup, that a word-list file is damaged.
-fn report_damaged_word_list(app: tauri::AppHandle) {
+/// Say once, at startup, what is broken: a damaged word-list file, a refused
+/// shortcut.
+fn report_startup_faults(app: tauri::AppHandle, refused: Vec<shortcuts::ShortcutConflict>) {
     tauri::async_runtime::spawn(async move {
         // The indicator page has to be loaded to show it.
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if let Err(fault) = publish::capture_local() {
+        let word_list = publish::capture_local().err().map(|fault| {
             let summary = fault.split(" (").next().unwrap_or_default();
-            recording_indicator::notify(
-                &app,
-                recording_indicator::Notice {
-                    title: "Word list damaged".to_string(),
-                    detail: format!("{}.", summary.trim_end_matches('.')),
-                    cause: Some(fault),
-                },
-            );
+            recording_indicator::Notice {
+                title: "Word list damaged".to_string(),
+                detail: format!("{}.", summary.trim_end_matches('.')),
+                cause: Some(fault),
+            }
+        });
+        // A notice replaces the one on screen.
+        for notice in [word_list, shortcut_notice(&refused)].into_iter().flatten() {
+            recording_indicator::notify(&app, notice);
+            let shown = recording_indicator::NOTICE_SECS;
+            tokio::time::sleep(std::time::Duration::from_secs(shown)).await;
         }
     });
 }
 
+fn shortcut_notice(refused: &[shortcuts::ShortcutConflict]) -> Option<recording_indicator::Notice> {
+    let named: Vec<String> = refused
+        .iter()
+        .map(|c| {
+            let key = c.shortcut.replace("CommandOrControl", "Cmd/Ctrl");
+            let action = c.shortcut_id.trim_end_matches("_alt").replace('_', " ");
+            format!("{key} ({action})")
+        })
+        .collect();
+    let first = refused.first()?;
+    Some(recording_indicator::Notice {
+        title: "Shortcut not registered".to_string(),
+        detail: format!("{} will not work. Change it in Settings.", named.join(", ")),
+        cause: Some(first.reason.clone()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_managed_window;
+    use super::{is_managed_window, shortcut_notice, shortcuts};
+
+    #[test]
+    fn a_refused_shortcut_is_named_by_key_and_action() {
+        assert_eq!(shortcut_notice(&[]), None);
+        let refused = shortcuts::conflict::create_conflict("F13", "toggle_recording_alt", "in use");
+        let notice = shortcut_notice(&[refused]).expect("a notice");
+        assert_eq!(
+            notice.detail,
+            "F13 (toggle recording) will not work. Change it in Settings."
+        );
+    }
 
     #[test]
     fn window_state_tracks_history_alone() {

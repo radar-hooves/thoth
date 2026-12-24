@@ -10,9 +10,7 @@ pub mod prompts;
 
 pub use ollama::OllamaClient;
 pub use openai_compat::OpenAiCompatClient;
-pub use prompts::{
-    PromptTemplate, delete_custom_prompt_cmd, get_all_prompts, save_custom_prompt_cmd,
-};
+pub use prompts::get_all_prompts;
 
 use crate::TELEMETRY_TARGET;
 use crate::error::Error;
@@ -37,7 +35,7 @@ const REQUEST_TIMEOUT_SECS: u64 = 90;
 const MAX_ENHANCE_INPUT_CHARS: usize = 6_000;
 
 /// Exact `Error::Other` text for the two `enhance_text` outcomes the pipeline
-/// surfaces to the user as a toast: the household's existing sentinel-string
+/// surfaces to the user as a toast: the existing sentinel-string
 /// pattern for a Tauri-command error the frontend branches on, same as the
 /// no-speech and Accessibility sentinels (`error.rs`'s module docs). A
 /// network or model error is not one of these: it logs and falls back
@@ -258,7 +256,6 @@ pub async fn list_openai_compat_models() -> Result<Vec<String>, Error> {
 ///
 /// The public signature `(text, model, prompt)` is unchanged; only internal
 /// dispatch changed.
-#[tauri::command]
 #[tracing::instrument(
     target = TELEMETRY_TARGET,
     name = "enhancement",

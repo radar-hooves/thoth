@@ -28,16 +28,6 @@ pub enum InsertionMethod {
     Paste,
 }
 
-impl InsertionMethod {
-    /// Parse insertion method from string.
-    pub fn parse(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "paste" | "clipboard" => Self::Paste,
-            _ => Self::Typing,
-        }
-    }
-}
-
 /// What happened when a typing tool was asked to do its job.
 ///
 /// "Absent" and "broken" are kept apart because the user needs different
@@ -940,7 +930,6 @@ fn post_paste_cgevent() -> Result<(), String> {
 /// # Returns
 ///
 /// `Ok(())` on success, or an error message on failure.
-#[tauri::command]
 pub fn insert_text_by_typing(
     text: String,
     keystroke_delay_ms: Option<u64>,
@@ -970,41 +959,11 @@ pub fn insert_text_by_typing(
 /// # Returns
 ///
 /// `Ok(())` on success, or an error message on failure.
-#[tauri::command]
 pub fn insert_text_by_paste(text: String, initial_delay_ms: Option<u64>) -> Result<(), Error> {
     let config = InsertionConfig {
         method: InsertionMethod::Paste,
         keystroke_delay_ms: 0,
         initial_delay_ms: initial_delay_ms.unwrap_or(50),
-    };
-
-    let service = TextInsertService::with_config(config);
-    service.insert_text(&text).map_err(Into::into)
-}
-
-/// Insert text at the current cursor position.
-///
-/// This is a convenience command that uses the default insertion method (typing).
-/// For more control, use `insert_text_by_typing` or `insert_text_by_paste`.
-///
-/// # Arguments
-///
-/// * `text` - The text to insert
-/// * `method` - Optional insertion method ("typing" or "paste", defaults to "typing")
-///
-/// # Returns
-///
-/// `Ok(())` on success, or an error message on failure.
-#[tauri::command]
-pub fn insert_text(text: String, method: Option<String>) -> Result<(), Error> {
-    let insertion_method = method
-        .as_deref()
-        .map(InsertionMethod::parse)
-        .unwrap_or_default();
-
-    let config = InsertionConfig {
-        method: insertion_method,
-        ..Default::default()
     };
 
     let service = TextInsertService::with_config(config);
@@ -1162,24 +1121,6 @@ fn send_submit_with_enigo(with_ctrl: bool) -> Result<(), String> {
     click?;
     debug!("Auto-submit sent via enigo");
     Ok(())
-}
-
-/// Append a single trailing space when the setting is enabled.
-///
-/// Kept as a named function rather than an inline `if` so both insertion paths
-/// (paste and typing) apply exactly the same rule, and so the "only one space,
-/// never two" behaviour is testable without a cursor.
-pub fn apply_trailing_space(text: &str, enabled: bool) -> String {
-    if !enabled || text.is_empty() {
-        return text.to_string();
-    }
-    // Don't double up: the filter pipeline can already leave a trailing space,
-    // and two spaces before the next dictation is the bug this setting exists
-    // to avoid.
-    if text.ends_with(' ') {
-        return text.to_string();
-    }
-    format!("{text} ")
 }
 
 #[cfg(test)]
@@ -1383,15 +1324,6 @@ mod tests {
     }
 
     #[test]
-    fn test_insertion_method_parse() {
-        assert_eq!(InsertionMethod::parse("typing"), InsertionMethod::Typing);
-        assert_eq!(InsertionMethod::parse("paste"), InsertionMethod::Paste);
-        assert_eq!(InsertionMethod::parse("clipboard"), InsertionMethod::Paste);
-        assert_eq!(InsertionMethod::parse("PASTE"), InsertionMethod::Paste);
-        assert_eq!(InsertionMethod::parse("unknown"), InsertionMethod::Typing);
-    }
-
-    #[test]
     fn test_insertion_config_default() {
         let config = InsertionConfig::default();
         assert_eq!(config.method, InsertionMethod::Typing);
@@ -1423,29 +1355,6 @@ mod tests {
         let service = TextInsertService::new();
         let result = service.insert_text("");
         assert!(result.is_ok());
-    }
-
-    /// The setting exists so consecutive dictations into one field are
-    /// word-spaced; appending unconditionally would produce a double space when
-    /// the filter pipeline already left one.
-    #[test]
-    fn trailing_space_is_appended_once_and_only_when_enabled() {
-        assert_eq!(apply_trailing_space("hello", true), "hello ");
-        assert_eq!(apply_trailing_space("hello", false), "hello");
-
-        // Already spaced: must not double up.
-        assert_eq!(apply_trailing_space("hello ", true), "hello ");
-
-        // Empty text gets nothing, so a failed or empty transcription cannot
-        // insert a lone space.
-        assert_eq!(apply_trailing_space("", true), "");
-
-        // Other trailing whitespace is not a space and is left alone rather than
-        // guessed at.
-        assert_eq!(apply_trailing_space("hello\n", true), "hello\n ");
-
-        // Punctuation is unaffected.
-        assert_eq!(apply_trailing_space("Right.", true), "Right. ");
     }
 
     /// Off is the default: dictation must never press keys the user did not ask

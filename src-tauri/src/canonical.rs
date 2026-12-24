@@ -605,7 +605,7 @@ fn snap_with_terms(terms: &[CanonicalTerm], text: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// The one pass (wordhoard's "Applying the list")
+// The one pass (the shared list's "Applying the list")
 // ---------------------------------------------------------------------------
 
 /// An entry compiled for the one pass: a literal key anchored at a position.
@@ -680,7 +680,7 @@ fn exact_term_at(
     None
 }
 
-/// Apply the whole list to `text` as wordhoard specifies: one left-to-right
+/// Apply the whole list to `text` as the shared list specifies: one left-to-right
 /// pass taking the longest match at each position (an entry beats a term on a
 /// tie, the earlier entry beats a later one), replaced text never rescanned;
 /// then phonetic and conservative snapping over what the pass left alone.
@@ -1049,7 +1049,6 @@ pub(crate) fn replace_terms(
 }
 
 /// Return all registered canonical terms.
-#[tauri::command]
 pub fn get_canonical_terms() -> Result<Vec<CanonicalTerm>, Error> {
     let held = get_registry().read();
     held.check()?;
@@ -1057,7 +1056,6 @@ pub fn get_canonical_terms() -> Result<Vec<CanonicalTerm>, Error> {
 }
 
 /// Add a new canonical term.
-#[tauri::command]
 pub fn add_canonical_term(term: CanonicalTerm) -> Result<(), Error> {
     if term.term.trim().is_empty() {
         return Err("Term cannot be empty".to_string().into());
@@ -1078,7 +1076,6 @@ pub fn add_canonical_term(term: CanonicalTerm) -> Result<(), Error> {
 }
 
 /// Update an existing canonical term by index.
-#[tauri::command]
 pub fn update_canonical_term(index: usize, term: CanonicalTerm) -> Result<(), Error> {
     if term.term.trim().is_empty() {
         return Err("Term cannot be empty".to_string().into());
@@ -1103,7 +1100,6 @@ pub fn update_canonical_term(index: usize, term: CanonicalTerm) -> Result<(), Er
 }
 
 /// Remove a canonical term by index.
-#[tauri::command]
 pub fn remove_canonical_term(index: usize) -> Result<(), Error> {
     let mut held = get_registry().write();
     held.check()?;
@@ -1800,13 +1796,13 @@ mod tests {
         // End-to-end: a Phonetic-policy term registered, transcript contains "Oh sí."
         // Previously this would SIGABRT the app; it must now complete without panicking.
         let terms = vec![CanonicalTerm {
-            term: "godswood".to_string(),
-            aliases: vec!["gods wood".to_string()],
+            term: "driftwood".to_string(),
+            aliases: vec!["drift wood".to_string()],
             policy: SnapPolicy::Phonetic,
             max_words: 2,
             threshold: None,
         }];
-        // Should not panic; "Oh sí" is not a phonetic match for "godswood" / "gods wood".
+        // Should not panic; "Oh sí" is not a phonetic match for "driftwood" / "drift wood".
         let result = run_with_registry(terms, "Oh sí.");
         assert_eq!(
             result, "Oh sí.",

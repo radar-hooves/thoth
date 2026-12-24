@@ -98,20 +98,6 @@ impl ModifierKey {
         }
     }
 
-    /// Convert to accelerator string
-    pub fn to_accelerator(self) -> &'static str {
-        match self {
-            Self::ShiftRight => "ShiftRight",
-            Self::ShiftLeft => "ShiftLeft",
-            Self::ControlRight => "ControlRight",
-            Self::ControlLeft => "ControlLeft",
-            Self::AltRight => "AltRight",
-            Self::AltLeft => "AltLeft",
-            Self::MetaRight => "MetaRight",
-            Self::MetaLeft => "MetaLeft",
-        }
-    }
-
     /// Convert to device_query Keycode
     fn to_keycode(self) -> Keycode {
         match self {
@@ -214,28 +200,12 @@ pub fn register_modifier_shortcut(id: String, accelerator: String) -> bool {
     true
 }
 
-/// Unregister a modifier shortcut
-pub fn unregister_modifier_shortcut(id: &str) -> bool {
-    let mut registry = get_registry().write();
-    if registry.shortcuts.remove(id).is_some() {
-        tracing::info!("Unregistered modifier shortcut: {}", id);
-        true
-    } else {
-        false
-    }
-}
-
 /// Unregister all modifier shortcuts
 pub fn unregister_all_modifier_shortcuts() {
     let mut registry = get_registry().write();
     registry.shortcuts.clear();
     registry.key_states.clear();
     tracing::info!("Unregistered all modifier shortcuts");
-}
-
-/// Check if a modifier shortcut is registered
-pub fn is_modifier_shortcut_registered(id: &str) -> bool {
-    get_registry().read().shortcuts.contains_key(id)
 }
 
 // ---------------------------------------------------------------------------
@@ -1040,23 +1010,6 @@ mod tests {
         assert!(is_modifier_shortcut("ControlLeft"));
         assert!(!is_modifier_shortcut("F13"));
         assert!(!is_modifier_shortcut("CommandOrControl+Space"));
-    }
-
-    #[test]
-    fn test_register_unregister() {
-        // Use unique IDs to avoid interference from parallel tests
-        let id = "test_ks_register_unregister";
-
-        assert!(register_modifier_shortcut(
-            id.to_string(),
-            "ShiftRight".to_string()
-        ));
-        assert!(is_modifier_shortcut_registered(id));
-
-        assert!(unregister_modifier_shortcut(id));
-        assert!(!is_modifier_shortcut_registered(id));
-
-        assert!(!unregister_modifier_shortcut(id));
     }
 
     #[test]

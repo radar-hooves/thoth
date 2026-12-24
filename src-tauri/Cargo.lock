@@ -720,7 +720,6 @@ dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
- "serde",
  "wasm-bindgen",
  "windows-link 0.2.1",
 ]
@@ -6395,13 +6394,11 @@ dependencies = [
  "bitflags",
  "bytes",
  "http",
- "http-body",
  "mime",
  "percent-encoding",
  "pin-project-lite",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]

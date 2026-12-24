@@ -71,23 +71,21 @@ pub struct PublishConfig {
     pub username: String,
 }
 
-/// External dictionary (wordhoard): the service's lists replace the local ones.
+/// External dictionary (a word-list service): the service's lists replace the local ones.
 /// Off by default. The app password lives in its own owner-only file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExternalDictionaryConfig {
     pub enabled: bool,
-    /// The service's base URL, e.g. `https://wordhoard.godswood.au`
+    /// The service's base URL, e.g. `https://words.example.com`
     pub url: String,
     /// The device's login (basic auth)
     pub username: String,
     /// Machine name sent as `X-Wordhoard-Device`; empty uses the hostname
     pub device: String,
-    /// A command whose stdout is the app password, the way `telemetry.headers_helper`
-    /// vends the OTLP credential: `portcullis exec --identity huginn-apps
-    /// --broker <url> --vend P=wordhoard-api-huginn.password -- sh -c 'printf %s "$P"'`.
-    /// Set, the broker is the only source; empty, the manually entered password
-    /// is used (a build with no broker).
+    /// A credential helper: a command whose stdout is the app password, the way
+    /// `telemetry.headers_helper` vends the OTLP credential. Set, it is the only
+    /// source; empty, the manually entered password is used.
     pub credential_helper: String,
 }
 
@@ -242,14 +240,6 @@ pub struct TranscriptionConfig {
     pub auto_copy: bool,
     /// Whether to automatically paste transcription at cursor
     pub auto_paste: bool,
-    /// Whether to add space before pasted text
-    pub add_leading_space: bool,
-    /// Whether to append a single space after the inserted text.
-    ///
-    /// Off by default. Useful when dictating several times into the same field,
-    /// so consecutive transcriptions are word-spaced without manual editing.
-    #[serde(default)]
-    pub append_trailing_space: bool,
     /// Key combination to send after a successful insertion, to submit the text.
     ///
     /// Off by default. Different chat interfaces bind different send shortcuts,
@@ -312,8 +302,6 @@ impl Default for TranscriptionConfig {
             live_words: false,
             auto_copy: false,
             auto_paste: true,
-            add_leading_space: false,
-            append_trailing_space: false,
             auto_submit: AutoSubmit::Off,
             normalise_whitespace: true,
             cleanup_punctuation: true,
@@ -520,10 +508,6 @@ impl Appearance {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
-    /// Launch application on system startup
-    pub launch_at_login: bool,
-    /// Show menu bar icon
-    pub show_in_menu_bar: bool,
     /// Show dock icon (macOS)
     pub show_in_dock: bool,
     /// Automatically check for updates on launch
@@ -558,8 +542,6 @@ pub struct GeneralConfig {
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
-            launch_at_login: false,
-            show_in_menu_bar: true,
             show_in_dock: false,
             check_for_updates: true,
             show_recording_indicator: true,
@@ -594,28 +576,11 @@ pub enum RecorderPosition {
 }
 
 /// Recorder window configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RecorderConfig {
     /// Window position preference
     pub position: RecorderPosition,
-    /// Horizontal offset from position anchor (in pixels)
-    pub offset_x: i32,
-    /// Vertical offset from position anchor (in pixels)
-    pub offset_y: i32,
-    /// Auto-hide delay in milliseconds after transcription completes (0 = no auto-hide)
-    pub auto_hide_delay: u32,
-}
-
-impl Default for RecorderConfig {
-    fn default() -> Self {
-        Self {
-            position: RecorderPosition::default(),
-            offset_x: -20,
-            offset_y: 20,
-            auto_hide_delay: 3000,
-        }
-    }
 }
 
 /// Where this device sends its telemetry when the fleet's environment does not
@@ -1077,7 +1042,6 @@ mod tests {
         let transcription = TranscriptionConfig::default();
         assert!(!transcription.auto_copy);
         assert!(transcription.auto_paste);
-        assert!(!transcription.add_leading_space);
         assert!(transcription.dictation_cleanup);
     }
 
@@ -1353,8 +1317,6 @@ mod tests {
     #[test]
     fn test_general_config_defaults() {
         let general = GeneralConfig::default();
-        assert!(!general.launch_at_login);
-        assert!(general.show_in_menu_bar);
         assert!(!general.show_in_dock);
     }
 
@@ -1362,8 +1324,6 @@ mod tests {
     fn test_recorder_config_defaults() {
         let recorder = RecorderConfig::default();
         assert_eq!(recorder.position, RecorderPosition::TopRight);
-        assert_eq!(recorder.offset_x, -20);
-        assert_eq!(recorder.offset_y, 20);
     }
 
     #[test]
@@ -1497,8 +1457,6 @@ mod tests {
                 live_words: true,
                 auto_copy: false,
                 auto_paste: true,
-                add_leading_space: true,
-                append_trailing_space: false,
                 auto_submit: AutoSubmit::Off,
                 normalise_whitespace: true,
                 cleanup_punctuation: true,
@@ -1528,8 +1486,6 @@ mod tests {
                 api_key: Some("sk-test".to_string()),
             },
             general: GeneralConfig {
-                launch_at_login: true,
-                show_in_menu_bar: false,
                 show_in_dock: true,
                 check_for_updates: true,
                 show_recording_indicator: true,
@@ -1541,9 +1497,6 @@ mod tests {
             },
             recorder: RecorderConfig {
                 position: RecorderPosition::Centre,
-                offset_x: 10,
-                offset_y: 20,
-                auto_hide_delay: 5000,
             },
             integrations: IntegrationsConfig::default(),
             telemetry: TelemetryConfig {
@@ -1563,7 +1516,6 @@ mod tests {
         assert!(!restored.audio.play_sounds);
 
         assert!(!restored.transcription.auto_copy);
-        assert!(restored.transcription.add_leading_space);
         assert_eq!(restored.transcription.typing_tool, TypingTool::Ydotool);
 
         assert_eq!(restored.shortcuts.toggle_recording, "F12");
@@ -1574,12 +1526,11 @@ mod tests {
         assert!(restored.enhancement.enabled);
         assert_eq!(restored.enhancement.model, "mistral");
 
-        assert!(restored.general.launch_at_login);
+        assert!(restored.general.show_in_dock);
         assert_eq!(
             restored.general.whats_new_seen_version.as_deref(),
             Some("2026.6.6")
         );
-        assert!(!restored.general.show_in_menu_bar);
 
         assert_eq!(restored.recorder.position, RecorderPosition::Centre);
 
@@ -1717,7 +1668,12 @@ mod tests {
     #[test]
     fn test_camel_to_snake_identity_on_snake_case() {
         // Already-snake_case keys must pass through unchanged (idempotent).
-        for key in &["api_enabled", "api_port", "mcp_enabled", "auto_hide_delay"] {
+        for key in &[
+            "api_enabled",
+            "api_port",
+            "mcp_enabled",
+            "hands_free_silence_secs",
+        ] {
             assert_eq!(
                 camel_to_snake(key),
                 *key,
@@ -1734,8 +1690,8 @@ mod tests {
             ("apiEnabled", "api_enabled"),
             ("apiPort", "api_port"),
             ("mcpEnabled", "mcp_enabled"),
-            ("autoHideDelay", "auto_hide_delay"),
-            ("offsetX", "offset_x"),
+            ("handsFreeSilenceSecs", "hands_free_silence_secs"),
+            ("whatsNewSeenVersion", "whats_new_seen_version"),
         ];
         for (camel, snake) in pairs {
             assert_eq!(
@@ -2089,8 +2045,6 @@ mod tests {
                 live_words: true,
                 auto_copy: true,
                 auto_paste: false,
-                add_leading_space: true,
-                append_trailing_space: true,
                 auto_submit: AutoSubmit::CmdEnter,
                 normalise_whitespace: false,
                 cleanup_punctuation: false,
@@ -2120,8 +2074,6 @@ mod tests {
                 api_key: Some("k".into()),
             },
             general: GeneralConfig {
-                launch_at_login: true,
-                show_in_menu_bar: false,
                 show_in_dock: true,
                 check_for_updates: false,
                 show_recording_indicator: false,
@@ -2133,9 +2085,6 @@ mod tests {
             },
             recorder: RecorderConfig {
                 position: RecorderPosition::BottomLeft,
-                offset_x: 7,
-                offset_y: -9,
-                auto_hide_delay: 1234,
             },
             integrations: IntegrationsConfig {
                 api_enabled: false,

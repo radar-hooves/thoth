@@ -27,15 +27,8 @@ interface TranscriptionConfig {
   autoCopy: boolean;
   /** Whether to automatically paste transcription at cursor */
   autoPaste: boolean;
-  /** Whether to add space before pasted text */
-  addLeadingSpace: boolean;
-  /** Whether to append a single space after the inserted text */
-  appendTrailingSpace: boolean;
   /** Key combination sent after a successful insertion */
   autoSubmit: AutoSubmit;
-  /** Whether to remove hesitation sounds (um, uh, er, ah) from transcription */
-  /** Whether to convert US spellings to Australian/British equivalents */
-  /** Whether to convert spoken number words to digits */
   /** Whether to collapse runs of whitespace and trim leading/trailing spaces */
   normaliseWhitespace: boolean;
   /** Whether to fix spacing around punctuation marks */
@@ -119,7 +112,7 @@ export interface PublishConfig {
   username: string;
 }
 
-/** External dictionary (wordhoard) configuration. Off by default. */
+/** External dictionary (word-list service) configuration. Off by default. */
 export interface ExternalDictionaryConfig {
   enabled: boolean;
   /** The service's base URL; empty means unset */
@@ -128,7 +121,7 @@ export interface ExternalDictionaryConfig {
   username: string;
   /** Machine name sent with writes; empty uses the hostname */
   device: string;
-  /** Command whose output is the app password (the broker); empty uses the typed password */
+  /** Command whose output is the app password (a credential helper); empty uses the typed password */
   credentialHelper: string;
 }
 
@@ -190,10 +183,6 @@ export type IndicatorStyle = 'cursor-dot' | 'fixed-float' | 'pill';
 
 /** General application settings */
 export interface GeneralConfig {
-  /** Launch application on system startup */
-  launchAtLogin: boolean;
-  /** Show menu bar icon */
-  showInMenuBar: boolean;
   /** Show dock icon (macOS) */
   showInDock: boolean;
   /** Automatically check for updates on launch */
@@ -217,12 +206,6 @@ export type RecorderPosition = 'cursor' | 'tray-icon' | 'top-left' | 'top-right'
 export interface RecorderConfig {
   /** Window position preference */
   position: RecorderPosition;
-  /** Horizontal offset from position anchor (in pixels) */
-  offsetX: number;
-  /** Vertical offset from position anchor (in pixels) */
-  offsetY: number;
-  /** Auto-hide delay in milliseconds after transcription completes (0 = no auto-hide) */
-  autoHideDelay: number;
 }
 
 /** Main configuration structure */
@@ -269,8 +252,6 @@ function getDefaultConfig(): Config {
     transcription: {
       autoCopy: false,
       autoPaste: true,
-      addLeadingSpace: false,
-      appendTrailingSpace: false,
       autoSubmit: 'off',
       normaliseWhitespace: true,
       cleanupPunctuation: true,
@@ -310,8 +291,6 @@ function getDefaultConfig(): Config {
       apiKey: null,
     },
     general: {
-      launchAtLogin: false,
-      showInMenuBar: true,
       showInDock: false,
       checkForUpdates: true,
       showRecordingIndicator: true,
@@ -321,9 +300,6 @@ function getDefaultConfig(): Config {
     },
     recorder: {
       position: 'top-right',
-      offsetX: -20,
-      offsetY: 20,
-      autoHideDelay: 3000,
     },
     integrations: {
       apiEnabled: false,

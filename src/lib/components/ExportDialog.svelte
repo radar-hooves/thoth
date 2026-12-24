@@ -15,13 +15,11 @@
     open: boolean;
     /** Selected transcription IDs to export (empty for all) */
     selectedIds?: string[];
-    /** Callback when dialog is closed */
-    onclose?: () => void;
   }
 
   type ExportFormat = 'json' | 'csv' | 'txt';
 
-  let { open = $bindable(), selectedIds = [], onclose }: Props = $props();
+  let { open = $bindable(), selectedIds = [] }: Props = $props();
 
   let format = $state<ExportFormat>('json');
   let useSearchFilter = $state(false);
@@ -157,7 +155,6 @@
     open = false;
     exportError = null;
     exportSuccess = null;
-    onclose?.();
   }
 </script>
 

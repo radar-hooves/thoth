@@ -40,8 +40,6 @@ pub trait SpeechDetector {
     fn frame_samples(&self) -> usize;
     /// Classify exactly `frame_samples()` samples in `[-1.0, 1.0]`.
     fn probability(&mut self, frame: &[f32]) -> f32;
-    /// Forget any per-stream state before a new recording.
-    fn reset(&mut self);
 }
 
 /// WebRTC's voice-activity detector.
@@ -85,12 +83,6 @@ impl SpeechDetector for WebRtcDetector {
             // but the gate must not open on one either.
             Ok(false) | Err(_) => 0.0,
         }
-    }
-
-    fn reset(&mut self) {
-        // The detector carries adaptive noise estimates across frames and the
-        // wrapper exposes no reset, so a new stream gets a new detector.
-        self.vad = Vad::new_with_rate_and_mode(SampleRate::Rate16kHz, DETECTOR_MODE);
     }
 }
 
@@ -225,7 +217,7 @@ impl SpeechGate {
         self.speaking
     }
 
-    /// Whether any speech has been accepted since the last [`reset`](Self::reset).
+    /// Whether any speech has been accepted in this recording.
     pub fn has_heard_speech(&self) -> bool {
         self.first_speech_sample.is_some()
     }
@@ -244,18 +236,6 @@ impl SpeechGate {
         let last = self.last_speech_end?;
         let elapsed = self.samples_seen.saturating_sub(last);
         Some(elapsed * 1000 / GATE_SAMPLE_RATE as u64)
-    }
-
-    /// Clear all state for a new recording.
-    pub fn reset(&mut self) {
-        self.detector.reset();
-        self.pending.clear();
-        self.samples_seen = 0;
-        self.consecutive_speech = 0;
-        self.consecutive_silence = 0;
-        self.speaking = false;
-        self.first_speech_sample = None;
-        self.last_speech_end = None;
     }
 }
 
@@ -282,7 +262,6 @@ pub struct SpeechActivity {
     /// Whether a gate is running at all. False between recordings, and during
     /// a recording whose gate failed to start.
     live: AtomicBool,
-    speaking: AtomicBool,
     heard_speech: AtomicBool,
     /// Milliseconds of trailing silence, meaningful only once `heard_speech`.
     silence_ms: AtomicU64,
@@ -292,11 +271,6 @@ impl SpeechActivity {
     /// Whether a live gate is publishing to this snapshot.
     pub fn is_live(&self) -> bool {
         self.live.load(Ordering::Relaxed)
-    }
-
-    /// Whether the user is speaking right now (smoothed).
-    pub fn is_speaking(&self) -> bool {
-        self.speaking.load(Ordering::Relaxed)
     }
 
     /// Whether any speech has been heard in this recording.
@@ -316,7 +290,6 @@ impl SpeechActivity {
     /// state. A stale `heard_speech` would let auto-stop fire before the user
     /// had said anything.
     pub fn start(&self) {
-        self.speaking.store(false, Ordering::Relaxed);
         self.heard_speech.store(false, Ordering::Relaxed);
         self.silence_ms.store(0, Ordering::Relaxed);
         self.live.store(true, Ordering::Relaxed);
@@ -325,12 +298,10 @@ impl SpeechActivity {
     /// Mark the gate as no longer running.
     pub fn stop(&self) {
         self.live.store(false, Ordering::Relaxed);
-        self.speaking.store(false, Ordering::Relaxed);
     }
 
     /// Publish one gate's current state.
     pub fn publish(&self, gate: &SpeechGate) {
-        self.speaking.store(gate.is_speaking(), Ordering::Relaxed);
         if let Some(ms) = gate.silence_ms_after_speech() {
             self.silence_ms.store(ms, Ordering::Relaxed);
         }
@@ -393,7 +364,6 @@ mod tests {
         fn probability(&mut self, _frame: &[f32]) -> f32 {
             self.frames.next().unwrap_or(0.0)
         }
-        fn reset(&mut self) {}
     }
 
     /// `n` frames' worth of samples. Content is irrelevant to `Scripted`.
@@ -537,26 +507,6 @@ mod tests {
         assert_eq!(
             whole.silence_ms_after_speech(),
             dribbled.silence_ms_after_speech()
-        );
-    }
-
-    /// The detector carries adaptive state, so a reused gate must forget the
-    /// last recording.
-    #[test]
-    fn reset_clears_the_previous_recording() {
-        let mut gate = SpeechGate::new(GateConfig::default());
-        gate.push(&fixture("speech_no_custom_terms.wav"));
-        assert!(gate.has_heard_speech());
-
-        gate.reset();
-        assert!(!gate.has_heard_speech());
-        assert!(!gate.is_speaking());
-        assert_eq!(gate.silence_ms_after_speech(), None);
-
-        gate.push(&silence(1.0));
-        assert!(
-            !gate.has_heard_speech(),
-            "silence after a reset stays silent"
         );
     }
 

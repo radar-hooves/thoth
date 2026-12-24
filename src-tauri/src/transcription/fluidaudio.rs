@@ -757,16 +757,6 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
-    #[test]
-    #[ignore] // Run with: cargo test --features fluidaudio -- --ignored
-    fn test_service_creation() {
-        let result = TranscriptionService::new();
-        match result {
-            Ok(_service) => println!("FluidAudio service created successfully"),
-            Err(e) => println!("FluidAudio service creation failed: {}", e),
-        }
-    }
-
     // --- join_segments tests ---
 
     fn s(v: &[&str]) -> Vec<String> {

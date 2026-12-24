@@ -134,12 +134,6 @@ impl AudioRingBuffer {
             .store((read + to_read) % BUFFER_SIZE, Ordering::Release);
         to_read
     }
-
-    /// Clear the buffer
-    pub fn clear(&self) {
-        self.read_pos
-            .store(self.write_pos.load(Ordering::Acquire), Ordering::Release);
-    }
 }
 
 #[cfg(test)]
@@ -222,18 +216,6 @@ mod tests {
 
         // Should only write up to capacity - 1
         assert!(written < BUFFER_SIZE);
-    }
-
-    #[test]
-    fn test_clear() {
-        let buffer = AudioRingBuffer::new();
-
-        let samples = [1.0, 2.0, 3.0];
-        buffer.write(&samples);
-        assert_eq!(buffer.available(), 3);
-
-        buffer.clear();
-        assert_eq!(buffer.available(), 0);
     }
 
     #[test]

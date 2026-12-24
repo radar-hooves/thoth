@@ -15,9 +15,6 @@ pub mod watch;
 pub mod wav;
 
 pub use capture::AudioRecorder;
-pub use device::{AudioDevice, get_device_display_name, get_recording_device, list_input_devices};
-pub use format::AudioConverter;
-pub use metering::{AudioLevel, AudioMeter};
 pub use preview::{start_recording_metering, stop_recording_metering};
 pub use ring_buffer::AudioRingBuffer;
 
@@ -37,7 +34,7 @@ static RECORDER: OnceLock<Mutex<AudioRecorder>> = OnceLock::new();
 static METERING_BUFFER: OnceLock<Mutex<Option<Arc<AudioRingBuffer>>>> = OnceLock::new();
 
 /// Display name of the device used for the most recent (or current) recording.
-/// Set inside start_recording so pipeline.rs can read it without a duplicate
+/// Set inside start_recording_with so pipeline.rs can read it without a duplicate
 /// device resolution call.
 static LAST_DEVICE_NAME: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
@@ -69,7 +66,7 @@ pub fn current_metering_buffer() -> Option<Arc<AudioRingBuffer>> {
 
 /// Return the display name of the device used for the most recent recording.
 ///
-/// Set atomically inside `start_recording` so callers do not need to perform
+/// Set atomically inside `start_recording_with` so callers do not need to perform
 /// a separate (expensive) CoreAudio device resolution.
 pub fn last_device_name() -> Option<String> {
     get_last_device_name().lock().clone()
@@ -87,7 +84,7 @@ pub fn cool_down_recording() {
 /// Whether an idle-teardown scheduled for `scheduled` has been superseded by a
 /// newer recording (the live counter has moved past it).
 ///
-/// `start_recording` and `stop_recording` each bump [`IDLE_GENERATION`], so a
+/// `start_recording_with` and `stop_recording` each bump [`IDLE_GENERATION`], so a
 /// teardown scheduled by an earlier stop must not run once a newer press has
 /// occurred — otherwise it could close the warm stream mid-capture and silently
 /// drop the recording (data loss). This is the primary half of that guard; the
@@ -99,7 +96,7 @@ fn idle_teardown_superseded(scheduled: u64, current: u64) -> bool {
 /// Spawn the idle-teardown timer.
 ///
 /// After IDLE_TEARDOWN_SECS of inactivity the warm stream is closed. Both
-/// `start_recording` and `stop_recording` bump the generation, so any press
+/// `start_recording_with` and `stop_recording` bump the generation, so any press
 /// supersedes a pending teardown. As a hard safety net the timer also refuses
 /// to tear down while a recording is actually armed — tearing down mid-capture
 /// would silently kill the recording (data loss).
@@ -128,12 +125,6 @@ fn spawn_idle_teardown(generation: u64) {
         tracing::info!("Audio: idle timeout — cooling down warm stream");
         cool_down_recording();
     });
-}
-
-/// Start recording audio to ~/.thoth/Recordings/
-#[tauri::command]
-pub fn start_recording() -> Result<String, Error> {
-    start_recording_with(None)
 }
 
 /// Start recording, optionally tapping the 16 kHz mono stream for a live session.
@@ -214,7 +205,6 @@ pub fn start_recording_with(live: Option<LiveFeed>) -> Result<String, Error> {
 }
 
 /// Stop recording and return the path to the recorded file
-#[tauri::command]
 pub fn stop_recording() -> Result<String, Error> {
     let mut recorder = get_recorder().lock();
 
@@ -271,6 +261,11 @@ pub fn stop_recording() -> Result<String, Error> {
     Ok(path.to_string_lossy().to_string())
 }
 
+/// Check if recording is in progress
+pub fn is_recording() -> bool {
+    get_recorder().lock().is_recording()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,7 +289,7 @@ mod tests {
     /// in CI (needs an audio device); run manually with
     /// `cargo test --features fluidaudio -- --ignored measure_cold_device_open --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "needs a microphone"]
     fn measure_cold_device_open() {
         use cpal::traits::{DeviceTrait, HostTrait};
         for _ in 0..3 {
@@ -308,10 +303,4 @@ mod tests {
             );
         }
     }
-}
-
-/// Check if recording is in progress
-#[tauri::command]
-pub fn is_recording() -> bool {
-    get_recorder().lock().is_recording()
 }

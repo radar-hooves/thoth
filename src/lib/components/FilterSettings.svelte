@@ -46,17 +46,7 @@
       />
     </SettingsRow>
   {/each}
-  <SettingsRow label="After pasting">
-    <label class="text-muted-foreground text-xs" for="trailing-space">Trailing space</label>
-    <Switch
-      id="trailing-space"
-      checked={configStore.transcription.appendTrailingSpace}
-      onCheckedChange={async (on) => {
-        configStore.updateTranscription('appendTrailingSpace', on);
-        await configStore.save();
-      }}
-    />
-    <span class="text-muted-foreground ms-2 text-xs">Submit key</span>
+  <SettingsRow label="Submit key after pasting">
     <CompactSelect
       label="Submit key"
       value={configStore.transcription.autoSubmit}

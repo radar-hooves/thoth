@@ -24,9 +24,6 @@ pub enum DatabaseError {
     #[error("Failed to create database directory: {0}")]
     DirectoryCreation(std::io::Error),
 
-    #[error("Failed to read recordings directory: {0}")]
-    DirectoryRead(std::io::Error),
-
     #[error("SQLite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
@@ -92,17 +89,5 @@ pub fn initialise_database() -> Result<(), DatabaseError> {
 // Re-export transcription types for convenience
 pub use transcription::Transcription;
 
-// Re-export transcription CRUD functions
-pub use transcription::{
-    count_transcriptions, create_transcription, delete_transcription, get_transcription,
-    list_transcriptions, search_transcriptions, update_transcription,
-};
-
-// Re-export transcription Tauri commands
-pub use transcription::{
-    delete_transcription_by_id, get_transcription_by_id, get_transcription_stats_cmd,
-    list_all_transcriptions,
-};
-
-// Re-export trash Tauri commands
-pub use trash::{list_trash, purge_trash, quarantine_recordings, restore_recordings};
+// Re-export for the integration tests
+pub use transcription::{count_transcriptions, create_transcription, list_transcriptions};

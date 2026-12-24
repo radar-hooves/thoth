@@ -79,7 +79,7 @@ fluidaudio-rs = { git = "https://github.com/radar-hooves/fluidaudio-rs", tag = "
 # rustls-no-provider avoids aws-lc-sys (fails under -march=armv8-a in CI);
 # the ring crate (added below) provides the crypto backend instead.
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "charset", "http2", "system-proxy", "rustls-no-provider"] }
-# The household's one telemetry call: stderr for the developer, allow-listed
+# The one telemetry call: stderr for the developer, allow-listed
 # OTLP/HTTP for the corpus. `reqwest-middleware` names the type `http_client()`
 # hands back, so the shared traceparent-carrying client can be stored. Moved
 # into the factory's kits/rust (telemetry-rs#55, then full-stack-app-template#55
@@ -109,7 +109,7 @@ tokio = { version = "1", features = ["full"] }
 
 # Local Control API (loopback HTTP server)
 axum = "0.8"
-tower-http = { version = "0.7", features = ["validate-request", "cors", "trace"] }
+tower-http = { version = "0.7", features = ["validate-request"] }
 # Constant-time bearer-token comparison (already resolved transitively via the
 # TLS stack; promoted to a direct dep for the auth-layer comparison).
 subtle = "2.6"
@@ -132,8 +132,8 @@ csv = "1"
 anyhow = "1.0"
 thiserror = "2.0"
 tracing = "0.1"
-uuid = { version = "1.0", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.0", features = ["v4"] }
+chrono = "0.4"
 parking_lot = "0.13"
 dirs = "7.0"
 # Process RSS/CPU sampling for telemetry (own process only, no whole-system scan).
@@ -159,8 +159,8 @@ tauri-plugin-updater = "2.14"
 # whisper-rs with Metal GPU acceleration on macOS
 whisper-rs = { version = "0.16", features = ["metal"] }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSObject", "NSURL"] }
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSButton", "NSResponder", "NSControl", "NSPasteboard", "NSApplication", "NSRunningApplication", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSNotification", "NSOperation", "NSString", "NSObject", "NSURL"] }
+objc2-app-kit = { version = "0.3", features = ["NSResponder", "NSPasteboard", "NSApplication", "NSRunningApplication", "NSWorkspace"] }
 block2 = "0.6"
 core-foundation = "0.10"
 # Reads the input method bundle's Info.plist (its version and socket path).

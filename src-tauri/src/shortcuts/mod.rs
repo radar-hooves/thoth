@@ -26,7 +26,6 @@ pub mod wayland_portal;
 pub use linux::{DisplayServer, get_display_server};
 
 pub use conflict::ShortcutConflict;
-pub use manager::{ShortcutInfo, shortcut_ids};
 
 use crate::error::Error;
 use crate::keyboard_service;

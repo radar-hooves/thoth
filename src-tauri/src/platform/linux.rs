@@ -435,36 +435,6 @@ pub fn request_microphone_permission() {
     // Access is managed by PulseAudio/PipeWire which typically allows by default
 }
 
-/// Position of the text caret (insertion point) on screen
-#[derive(Debug, Clone, Copy)]
-pub struct CaretPosition {
-    /// X coordinate in screen pixels
-    pub x: f64,
-    /// Y coordinate in screen pixels
-    pub y: f64,
-    /// Height of the caret/text line in pixels
-    pub height: f64,
-}
-
-/// Get the position of the text caret in the currently focused application
-///
-/// On Linux, this requires AT-SPI2 (Assistive Technology Service Provider Interface).
-/// This is a complex feature that requires:
-/// 1. AT-SPI2 to be running
-/// 2. The application to expose caret position via accessibility APIs
-/// 3. Proper permissions to access accessibility bus
-///
-/// For now, this returns None as implementing AT-SPI2 support is complex.
-pub fn get_caret_position() -> Option<CaretPosition> {
-    // AT-SPI2 implementation would require the atspi crate
-    // and proper D-Bus connection to the accessibility bus.
-    // This is a significant undertaking and may not work reliably
-    // across all applications and desktop environments.
-
-    tracing::debug!("Caret position detection not implemented on Linux");
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

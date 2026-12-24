@@ -8,6 +8,7 @@
   import { Button } from '@poodle64/ui/button';
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
   import { formatBytes } from '#lib/utils/format.js';
+  import { modelsStore } from '../stores/models.svelte';
 
   interface StorageUsage {
     modelsBytes: number;
@@ -66,6 +67,8 @@
   const clearCache = () =>
     run(async () => {
       await invoke('delete_fluidaudio_cache');
+      // Clearing it also drops the Neural Engine model's ready marker.
+      await modelsStore.load({ silent: true });
       return 'Neural Engine cache cleared';
     }, 'Failed to clear the Neural Engine cache');
 

@@ -435,16 +435,10 @@ pub fn export_dictionary() -> Result<String, Error> {
 /// Matches whole words only: an entry `hook -> look` rewrites "hook" but leaves
 /// "webhook" untouched. Multi-word entries (e.g. "machine learning") anchor at
 /// the phrase boundaries. A key edge that is not a letter or digit takes no
-/// boundary. Wordhoard's one-pass rules live in `canonical::apply_list`.
+/// boundary. The one-pass rules live in `canonical::apply_list`.
 pub fn apply_dictionary(text: &str) -> String {
     let held = get_dictionary().read();
     crate::canonical::apply_list(&held.list.entries, &[], text)
-}
-
-/// Tauri command to apply dictionary replacements
-#[tauri::command]
-pub fn apply_dictionary_to_text(text: String) -> String {
-    apply_dictionary(&text)
 }
 
 /// Get vocabulary words for AI enhancement context
@@ -568,7 +562,7 @@ mod tests {
 
     #[test]
     fn test_whole_word_trailing_punctuation_does_not_anchor() {
-        // A key edge that is not a letter or digit takes no boundary (wordhoard spec).
+        // A key edge that is not a letter or digit takes no boundary (shared list spec).
         assert_eq!(apply1("the c++ code", "c++", "cpp", false), "the cpp code");
     }
 

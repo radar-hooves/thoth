@@ -330,7 +330,7 @@ mod tests {
     /// ever save the repeats, so an expensive first call and cheap repeats
     /// means a cache buys nothing after warm-up.
     #[test]
-    #[ignore]
+    #[ignore = "needs a microphone"]
     fn device_query_cost() {
         use std::time::Instant;
 

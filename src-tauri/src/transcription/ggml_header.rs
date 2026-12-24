@@ -51,24 +51,6 @@ impl WhisperHeader {
         self.n_vocab >= 51865
     }
 
-    /// The model size, named as whisper.cpp names it.
-    ///
-    /// Derived from the encoder depth, not the filename: a file renamed by
-    /// hand, or a manifest entry pointing at the wrong download, is precisely
-    /// the drift this exists to catch.
-    pub fn variant(&self) -> &'static str {
-        match self.n_audio_layer {
-            4 => "tiny",
-            6 => "base",
-            12 => "small",
-            24 => "medium",
-            // whisper.cpp distinguishes v3 by its extra vocabulary token.
-            32 if self.n_vocab == 51866 => "large-v3",
-            32 => "large",
-            _ => "unknown",
-        }
-    }
-
     /// The language list this model actually supports, in the manifest's own
     /// vocabulary, so the two can be compared.
     pub fn languages(&self) -> Vec<String> {
@@ -203,7 +185,6 @@ mod tests {
     #[test]
     fn the_real_small_en_header_reads_as_english_only() {
         let header = parse(&header_bytes(51864, 12, 80, 1)).unwrap();
-        assert_eq!(header.variant(), "small");
         assert!(
             !header.is_multilingual(),
             "small.en stops one token short of multilingual, at 51864"
@@ -225,32 +206,6 @@ mod tests {
             parse(&header_bytes(51865, 12, 80, 1))
                 .unwrap()
                 .is_multilingual()
-        );
-    }
-
-    /// Size comes from the encoder depth, so a mislabelled file is caught.
-    #[test]
-    fn the_variant_comes_from_the_layer_count_not_the_name() {
-        for (layers, expected) in [(4, "tiny"), (6, "base"), (12, "small"), (24, "medium")] {
-            assert_eq!(
-                parse(&header_bytes(51865, layers, 80, 1))
-                    .unwrap()
-                    .variant(),
-                expected
-            );
-        }
-        assert_eq!(
-            parse(&header_bytes(51865, 32, 80, 1)).unwrap().variant(),
-            "large"
-        );
-        assert_eq!(
-            parse(&header_bytes(51866, 32, 128, 1)).unwrap().variant(),
-            "large-v3",
-            "v3 is the one with an extra vocabulary token"
-        );
-        assert_eq!(
-            parse(&header_bytes(51865, 7, 80, 1)).unwrap().variant(),
-            "unknown"
         );
     }
 
@@ -297,7 +252,6 @@ mod tests {
         std::fs::write(&path, contents).unwrap();
 
         let header = probe(&path).unwrap();
-        assert_eq!(header.variant(), "medium");
         assert!(!header.is_multilingual());
     }
 }

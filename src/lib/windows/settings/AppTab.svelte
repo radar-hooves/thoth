@@ -16,6 +16,7 @@
   import StoragePane from '../../components/StoragePane.svelte';
   import WhatsNewDialog from '../../components/WhatsNewDialog.svelte';
   import { configStore, type Appearance } from '../../stores/config.svelte';
+  import { modelsStore } from '../../stores/models.svelte';
   import { applyWindowDecorations } from './decorations';
 
   const isLinux = /Linux/.test(navigator.userAgent);
@@ -163,7 +164,12 @@
 
 <StoragePane bind:this={storage} />
 
-<IntegrationsSettings onreset={() => storage?.refresh()} />
+<IntegrationsSettings
+  onreset={() => {
+    void storage?.refresh();
+    void modelsStore.load({ silent: true });
+  }}
+/>
 
 {#if showNotes}
   <WhatsNewDialog force onclose={() => (showNotes = false)} />

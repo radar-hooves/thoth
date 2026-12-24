@@ -77,11 +77,6 @@ impl AudioMeter {
             db,
         }
     }
-
-    /// Reset the meter
-    pub fn reset(&mut self) {
-        self.peak = 0.0;
-    }
 }
 
 /// Calculate RMS level for a buffer of samples
@@ -145,18 +140,6 @@ mod tests {
         let samples = vec![0.5f32; 100];
         let rms = calculate_rms(&samples);
         assert!((rms - 0.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_reset() {
-        let mut meter = AudioMeter::new();
-
-        let loud = vec![0.9f32; 512];
-        meter.process(&loud);
-        assert!(meter.peak > 0.8);
-
-        meter.reset();
-        assert_eq!(meter.peak, 0.0);
     }
 
     /// Verifies that writing non-zero samples into an AudioRingBuffer and then

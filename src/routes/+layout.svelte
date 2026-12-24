@@ -1,7 +1,6 @@
 <script lang="ts">
   import '../app.css';
   import { onMount } from 'svelte';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { Toaster } from '@poodle64/ui/sonner';
   import { ModeWatcher, setMode } from 'mode-watcher';
   import type { Snippet } from 'svelte';
@@ -25,14 +24,9 @@
 
   let { children }: Props = $props();
 
-  onMount(async () => {
+  onMount(() => {
     // The app's Appearance setting sets the native theme; pages only follow it.
     setMode('system');
-    try {
-      await getCurrentWindow().setIcon('icons/128x128@2x.png');
-    } catch {
-      // Silently ignore — icon may already be set via bundle in production
-    }
   });
 </script>
 

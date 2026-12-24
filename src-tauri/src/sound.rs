@@ -33,8 +33,6 @@ pub enum SoundEvent {
     RecordingStart,
     /// Recording has stopped
     RecordingStop,
-    /// Transcription completed successfully
-    TranscriptionComplete,
     /// An error occurred
     Error,
 }
@@ -54,7 +52,6 @@ impl SoundEvent {
             SoundEvent::RecordingStop => {
                 "/System/Library/PrivateFrameworks/AssistantServices.framework/Versions/A/Resources/dt-confirm.caf"
             }
-            SoundEvent::TranscriptionComplete => "/System/Library/Sounds/Glass.aiff",
             SoundEvent::Error => "/System/Library/Sounds/Basso.aiff",
         }
     }
@@ -72,7 +69,6 @@ impl SoundEvent {
         match self {
             SoundEvent::RecordingStart => &[(660.0, 80), (990.0, 90)],
             SoundEvent::RecordingStop => &[(990.0, 80), (660.0, 90)],
-            SoundEvent::TranscriptionComplete => &[(880.0, 70), (1174.0, 70), (1318.0, 110)],
             SoundEvent::Error => &[(320.0, 110), (240.0, 160)],
         }
     }
@@ -445,11 +441,6 @@ mod tests {
                 .sound_path()
                 .contains("dt-confirm")
         );
-        assert!(
-            SoundEvent::TranscriptionComplete
-                .sound_path()
-                .contains("Glass")
-        );
         assert!(SoundEvent::Error.sound_path().contains("Basso"));
     }
 
@@ -489,7 +480,6 @@ mod tests {
             for event in [
                 SoundEvent::RecordingStart,
                 SoundEvent::RecordingStop,
-                SoundEvent::TranscriptionComplete,
                 SoundEvent::Error,
             ] {
                 let samples = render_cue(event.cue(), rate, 1.0);
@@ -609,7 +599,6 @@ mod tests {
         for event in [
             SoundEvent::RecordingStart,
             SoundEvent::RecordingStop,
-            SoundEvent::TranscriptionComplete,
             SoundEvent::Error,
         ] {
             let path = event.sound_path();

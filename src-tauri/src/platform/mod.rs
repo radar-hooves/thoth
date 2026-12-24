@@ -263,7 +263,7 @@ pub fn is_screen_locked() -> bool {
 pub struct Permissions {
     /// Microphone capture is allowed (on Linux: a capture source exists).
     pub microphone: bool,
-    /// Synthetic keystrokes and the caret position are allowed (macOS only;
+    /// Synthetic keystrokes are allowed (macOS only;
     /// always true elsewhere).
     pub accessibility: bool,
 }
@@ -332,47 +332,6 @@ pub fn request_permissions(app: tauri::AppHandle) {
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = app;
-    }
-}
-
-/// Caret (text cursor) position on screen
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub struct CaretPosition {
-    /// X coordinate in screen pixels
-    pub x: f64,
-    /// Y coordinate in screen pixels
-    pub y: f64,
-    /// Height of the caret/text line in pixels
-    pub height: f64,
-}
-
-/// Get the position of the text caret in the currently focused application
-///
-/// Uses platform accessibility APIs to find the focused text element and get
-/// the position of the text insertion point. This is used to position the
-/// recording indicator near where text will be inserted (like macOS dictation).
-///
-/// Returns None if no text field is focused or caret position cannot be determined.
-pub fn get_caret_position() -> Option<CaretPosition> {
-    #[cfg(target_os = "macos")]
-    {
-        macos::get_caret_position().map(|p| CaretPosition {
-            x: p.x,
-            y: p.y,
-            height: p.height,
-        })
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::get_caret_position().map(|p| CaretPosition {
-            x: p.x,
-            y: p.y,
-            height: p.height,
-        })
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        None // Not implemented on other platforms yet
     }
 }
 

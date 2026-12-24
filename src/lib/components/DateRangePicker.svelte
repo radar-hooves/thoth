@@ -14,18 +14,9 @@
     fromDate?: string;
     /** End date in YYYY-MM-DD format */
     toDate?: string;
-    /** Callback when date range changes */
-    onchange?: (from: string, to: string) => void;
-    /** Whether the picker is disabled */
-    disabled?: boolean;
   }
 
-  let {
-    fromDate = $bindable(''),
-    toDate = $bindable(''),
-    onchange,
-    disabled = false,
-  }: Props = $props();
+  let { fromDate = $bindable(''), toDate = $bindable('') }: Props = $props();
 
   type PresetRange =
     | 'today'
@@ -105,20 +96,17 @@
       const dates = getPresetDates(preset);
       fromDate = dates.from;
       toDate = dates.to;
-      onchange?.(fromDate, toDate);
     }
   }
 
   function handleDateChange() {
     selectedPreset = 'custom';
-    onchange?.(fromDate, toDate);
   }
 
   function handleClear() {
     fromDate = '';
     toDate = '';
     selectedPreset = 'custom';
-    onchange?.('', '');
   }
 
   // Check if dates match any preset
@@ -138,14 +126,13 @@
   });
 </script>
 
-<div class="flex flex-col gap-3" class:opacity-60={disabled} class:pointer-events-none={disabled}>
+<div class="flex flex-col gap-3">
   <div class="flex flex-wrap gap-1.5">
     {#each presets as preset}
       <Button
         variant={selectedPreset === preset.value ? 'default' : 'outline'}
         size="sm"
         onclick={() => handlePresetChange(preset.value)}
-        {disabled}
         type="button"
         class="h-7 rounded-full text-xs"
       >
@@ -162,7 +149,6 @@
         id="from-date"
         bind:value={fromDate}
         onchange={handleDateChange}
-        {disabled}
         class="h-8 text-sm"
       />
     </div>
@@ -174,7 +160,6 @@
         id="to-date"
         bind:value={toDate}
         onchange={handleDateChange}
-        {disabled}
         class="h-8 text-sm"
       />
     </div>
@@ -183,7 +168,6 @@
         variant="ghost"
         size="icon"
         onclick={handleClear}
-        {disabled}
         type="button"
         aria-label="Clear date range"
         class="h-8 w-8 shrink-0"

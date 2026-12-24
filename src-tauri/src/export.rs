@@ -13,15 +13,6 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
-/// Export format options.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ExportFormat {
-    Json,
-    Csv,
-    Txt,
-}
-
 /// Search parameters for filtering transcriptions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -611,60 +602,6 @@ mod tests {
         assert_eq!(restored.id, record.id);
         assert_eq!(restored.text, record.text);
         assert_eq!(restored.duration_seconds, record.duration_seconds);
-    }
-
-    // =========================================================================
-    // ExportFormat tests
-    // =========================================================================
-
-    #[test]
-    fn test_export_format_json() {
-        let format = ExportFormat::Json;
-        assert_eq!(format, ExportFormat::Json);
-    }
-
-    #[test]
-    fn test_export_format_csv() {
-        let format = ExportFormat::Csv;
-        assert_eq!(format, ExportFormat::Csv);
-    }
-
-    #[test]
-    fn test_export_format_txt() {
-        let format = ExportFormat::Txt;
-        assert_eq!(format, ExportFormat::Txt);
-    }
-
-    #[test]
-    fn test_export_format_serialisation() {
-        assert_eq!(
-            serde_json::to_string(&ExportFormat::Json).unwrap(),
-            "\"json\""
-        );
-        assert_eq!(
-            serde_json::to_string(&ExportFormat::Csv).unwrap(),
-            "\"csv\""
-        );
-        assert_eq!(
-            serde_json::to_string(&ExportFormat::Txt).unwrap(),
-            "\"txt\""
-        );
-    }
-
-    #[test]
-    fn test_export_format_deserialisation() {
-        assert_eq!(
-            serde_json::from_str::<ExportFormat>("\"json\"").unwrap(),
-            ExportFormat::Json
-        );
-        assert_eq!(
-            serde_json::from_str::<ExportFormat>("\"csv\"").unwrap(),
-            ExportFormat::Csv
-        );
-        assert_eq!(
-            serde_json::from_str::<ExportFormat>("\"txt\"").unwrap(),
-            ExportFormat::Txt
-        );
     }
 
     // =========================================================================

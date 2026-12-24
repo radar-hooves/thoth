@@ -3,7 +3,7 @@
 //! trailing artefacts dropped, US spelling made Australian. It formats; it
 //! never rewords.
 //!
-//! The grammar is rootstock's `tools/dictation-itn` (pinned in
+//! The grammar is a vendored `tools/dictation-itn` (source pinned in
 //! `data/dictation-itn/PIN`): three text-to-text transducers, each run as the
 //! cheapest path of the text through it, one input position at a time. The
 //! keyboard runs the same file; `data/dictation-itn/vectors.tsv` is what both

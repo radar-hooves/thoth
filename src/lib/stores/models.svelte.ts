@@ -79,6 +79,11 @@ function createModelsStore() {
     }
   }
 
+  /** The menu bar says whether a model is downloaded. */
+  function refreshTray(): void {
+    invoke('refresh_tray_menu').catch((e) => console.warn('Failed to refresh tray menu:', e));
+  }
+
   async function onComplete(): Promise<void> {
     const completed = downloadingId;
     downloadState = 'Completed';
@@ -93,6 +98,7 @@ function createModelsStore() {
       toast.error('Model downloaded but failed to load', { description: message(e) });
     } finally {
       preparing = false;
+      refreshTray();
     }
   }
 
@@ -164,6 +170,7 @@ function createModelsStore() {
     error = null;
     try {
       await invoke('delete_model', { modelId: model.id });
+      refreshTray();
       await load({ silent: true });
     } catch (e) {
       error = message(e);

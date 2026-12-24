@@ -84,9 +84,6 @@ pub struct PipelineConfig {
     pub auto_paste: bool,
     /// Insertion method: "typing" or "paste"
     pub insertion_method: String,
-    /// Whether to append a single space after the inserted text (#112)
-    #[serde(default)]
-    pub append_trailing_space: bool,
     /// Key combination to send after a successful insertion (#112)
     #[serde(default)]
     pub auto_submit: crate::config::AutoSubmit,
@@ -123,7 +120,6 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
         auto_copy: t.auto_copy,
         auto_paste: t.auto_paste,
         insertion_method: "paste".to_string(),
-        append_trailing_space: t.append_trailing_space,
         auto_submit: t.auto_submit,
     })
 }
@@ -420,7 +416,6 @@ impl Drop for ProcessingGuard {
 ///
 /// Emits `pipeline-progress` event with state updates.
 /// Also shows the recording indicator overlay and starts audio metering.
-#[tauri::command]
 pub fn pipeline_start_recording(app: AppHandle) -> Result<String, Error> {
     tauri_plugin_telemetry::traced_sync("pipeline_start_recording", || {
         tracing::info!("Pipeline: pipeline_start_recording called");
@@ -647,7 +642,6 @@ fn spawn_hands_free_watcher(app: AppHandle, timeout: std::time::Duration) {
 /// duration is the whole turnaround from the stop keypress to the saved
 /// transcription — which is what `dictation` names. `recording_seconds` carries
 /// how long the user actually spoke, which this span does not cover.
-#[tauri::command]
 #[tracing::instrument(
     target = TELEMETRY_TARGET,
     name = "dictation",
@@ -1214,18 +1208,13 @@ async fn process_audio(
     {
         let _output_guard = OUTPUT_LOCK.lock().await;
 
-        // Trailing space applies to the inserted text only, not to what is
-        // saved in history, so the stored transcription stays clean (#112).
-        let insert_text =
-            crate::text_insert::apply_trailing_space(&output_text, config.append_trailing_space);
-
         // With live words on, the provisional words are marked at the cursor
         // and the input method replaces them with the final text: no paste, so
         // no clipboard to save or restore. When it refuses, the paste route
         // follows. When it does not answer in time it may have inserted already,
         // so nothing is inserted again: the text is left on the clipboard.
         let committed = if config.auto_paste {
-            live_output.commit(&insert_text).await
+            live_output.commit(&output_text).await
         } else {
             Commit::Refused
         };
@@ -1276,7 +1265,7 @@ async fn process_audio(
                 "insertion_complete"
             );
             failure = Some(InsertFailure::Unconfirmed);
-            if let Err(e) = clipboard::copy_transcription(app, &insert_text) {
+            if let Err(e) = clipboard::copy_transcription(app, &output_text) {
                 tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
             }
             span.record("insertion_method", "input_method");
@@ -1289,9 +1278,9 @@ async fn process_audio(
             tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
 
             let insert_result = if config.insertion_method == "typing" {
-                crate::text_insert::insert_text_by_typing(insert_text, None, None)
+                crate::text_insert::insert_text_by_typing(output_text, None, None)
             } else {
-                crate::text_insert::insert_text_by_paste(insert_text, None)
+                crate::text_insert::insert_text_by_paste(output_text, None)
             };
 
             if let Err(e) = insert_result {
@@ -1852,7 +1841,6 @@ mod tests {
             auto_copy: false,
             auto_paste: false,
             insertion_method: "paste".to_string(),
-            append_trailing_space: false,
             auto_submit: crate::config::AutoSubmit::Off,
         }
     }

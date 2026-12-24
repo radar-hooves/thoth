@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
   import { superForm, defaults } from 'sveltekit-superforms';
   import { zod4 } from 'sveltekit-superforms/adapters';
@@ -119,7 +119,6 @@
     configStore.updateEnhancement('enabled', on);
     await saveSettings();
     invoke('refresh_tray_menu').catch(() => {});
-    if (on) await checkConnection();
   }
 
   async function setBackend(value: string): Promise<void> {
@@ -210,10 +209,13 @@
     }
   }
 
-  onMount(() => {
-    void loadPrompts();
-    if (configStore.config.enhancement.enabled) void checkConnection();
+  // On mount and whenever AI is turned on, here or from the tray or a shortcut.
+  const enabled = $derived(enhancement.enabled);
+  $effect(() => {
+    if (enabled) untrack(() => void checkConnection());
   });
+
+  onMount(() => void loadPrompts());
 </script>
 
 <SettingsGroup title="AI rewrite">

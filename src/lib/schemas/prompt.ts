@@ -7,5 +7,3 @@ export const promptSchema = z.object({
     .min(1, 'Template required')
     .refine((t) => t.includes('{text}'), { message: 'Template must contain {text}' }),
 });
-
-export type PromptFormData = z.infer<typeof promptSchema>;

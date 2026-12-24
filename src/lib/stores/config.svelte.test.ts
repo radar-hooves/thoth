@@ -18,8 +18,6 @@ const BACKEND_CONFIG = {
   transcription: {
     autoCopy: false,
     autoPaste: true,
-    addLeadingSpace: false,
-    appendTrailingSpace: false,
     autoSubmit: 'off',
     normaliseWhitespace: true,
     cleanupPunctuation: true,
@@ -47,8 +45,6 @@ const BACKEND_CONFIG = {
     apiKey: null,
   },
   general: {
-    launchAtLogin: false,
-    showInMenuBar: true,
     showInDock: true,
     checkForUpdates: true,
     showRecordingIndicator: true,
@@ -57,9 +53,6 @@ const BACKEND_CONFIG = {
   },
   recorder: {
     position: 'top-right',
-    offsetX: -20,
-    offsetY: 20,
-    autoHideDelay: 3000,
   },
   integrations: {
     apiEnabled: false,

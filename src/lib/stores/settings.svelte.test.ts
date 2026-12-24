@@ -17,8 +17,6 @@ const RAW_CONFIG = {
   transcription: {
     autoCopy: false,
     autoPaste: true,
-    addLeadingSpace: false,
-    appendTrailingSpace: false,
     autoSubmit: 'off',
     normaliseWhitespace: true,
     cleanupPunctuation: true,
@@ -46,8 +44,6 @@ const RAW_CONFIG = {
     apiKey: null,
   },
   general: {
-    launchAtLogin: false,
-    showInMenuBar: true,
     showInDock: true,
     checkForUpdates: true,
     showRecordingIndicator: true,
@@ -56,9 +52,6 @@ const RAW_CONFIG = {
   },
   recorder: {
     position: 'top-right',
-    offsetX: -20,
-    offsetY: 20,
-    autoHideDelay: 3000,
   },
   integrations: {
     apiEnabled: false,
@@ -114,6 +107,5 @@ describe('settingsStore.initialise', () => {
     await settings.initialise();
 
     expect(invoke).not.toHaveBeenCalledWith('get_config');
-    expect(settings.isInitialised).toBe(true);
   });
 });

@@ -105,16 +105,6 @@ function createDictionaryStore() {
     }
   }
 
-  /** Apply dictionary replacements to text */
-  async function applyToText(text: string): Promise<string> {
-    try {
-      return await invoke<string>('apply_dictionary_to_text', { text });
-    } catch (e) {
-      console.error('Failed to apply dictionary:', e);
-      return text;
-    }
-  }
-
   return {
     get entries() {
       return state.entries;
@@ -131,7 +121,6 @@ function createDictionaryStore() {
     remove,
     importEntries,
     exportEntries,
-    applyToText,
   };
 }
 

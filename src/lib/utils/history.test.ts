@@ -37,6 +37,13 @@ describe('history rules', () => {
     expect(ids({ text: 'FIL' })).toEqual(['file']);
   });
 
+  it('finds a record by its weekday or DD/MM/YYYY date', () => {
+    const records = [record('old', { timestamp: new Date(2026, 0, 2, 12) }), record('new')];
+    for (const text of ['Friday', '02/01/2026']) {
+      expect(filterRecords(records, { ...none, text }, now).map((r) => r.id)).toEqual(['old']);
+    }
+  });
+
   it('marks every match and keeps the text whole', () => {
     const parts = highlightParts('a.b then A.B', 'a.b');
     expect(parts.filter((p) => p.match).map((p) => p.text)).toEqual(['a.b', 'A.B']);

@@ -168,7 +168,7 @@ static RECORDING_METER_STATE: Mutex<Option<MeteringState>> = Mutex::new(None);
 /// A second stream on USB mics (e.g. DJI MIC MINI) receives silence because
 /// the device delivers audio to only one capture client on macOS.
 ///
-/// Must be called AFTER `audio::start_recording()` so the metering buffer exists.
+/// Must be called AFTER `audio::start_recording_with` so the metering buffer exists.
 pub fn start_recording_metering(app: AppHandle) -> Result<(), String> {
     tracing::info!("[RECORDING METERING] starting via shared ring buffer");
 
@@ -290,7 +290,7 @@ mod tests {
         use crate::audio::AudioRingBuffer;
         use std::sync::Arc;
 
-        // Wire a metering buffer into the recorder exactly as start_recording does.
+        // Wire a metering buffer into the recorder exactly as start_recording_with does.
         let metering_buf = Arc::new(AudioRingBuffer::new());
         let mut recorder = AudioRecorder::new();
         recorder.set_metering_buffer(metering_buf.clone());

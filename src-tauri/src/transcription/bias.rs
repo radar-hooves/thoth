@@ -83,8 +83,8 @@ mod tests {
     #[test]
     fn terms_are_joined_in_order() {
         assert_eq!(
-            build_initial_prompt(vec!["Thoth".to_string(), "Godswood".to_string()]),
-            Some("Thoth, Godswood".to_string())
+            build_initial_prompt(vec!["Thoth".to_string(), "Driftwood".to_string()]),
+            Some("Thoth, Driftwood".to_string())
         );
     }
 

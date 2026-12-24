@@ -47,7 +47,7 @@ const NOTICE_WIDTH: f64 = 360.0;
 const NOTICE_HEIGHT: f64 = 60.0;
 
 /// How long a notice stays up.
-const NOTICE_SECS: u64 = 8;
+pub(crate) const NOTICE_SECS: u64 = 8;
 
 /// Lets the mouse tracker thread exit before a notice takes the window over.
 const TRACKER_EXIT_MS: u64 = 50;

@@ -1,4 +1,4 @@
-//! External dictionary: the household's wordhoard service as the source of
+//! External dictionary: a shared word-list service as the source of
 //! truth for both lists, instead of Thoth publishing its own file.
 //!
 //! Off by default (a public build with the setting untouched never touches the
@@ -382,8 +382,8 @@ pub fn is_enabled() -> bool {
         .unwrap_or(false)
 }
 
-/// With the external dictionary on, wordhoard's own MCP `dictionary` tool is the
-/// one door onto the household word list, and it signs each write with the agent
+/// With the external dictionary on, that service's own MCP `dictionary` tool is the
+/// one door onto the shared word list, and it signs each write with the agent
 /// that made it (#205). Thoth's MCP `dictionary` tool, `canonical`'s writes and
 /// the HTTP dictionary writes would be a second, unsigned door, so they refuse;
 /// `canonical` `list` and `suggest` only read, and `suggest` reads the
@@ -396,8 +396,8 @@ pub(crate) fn external_dictionary_refusal(
     let writes = tool == "dictionary" || matches!(action, "add" | "update" | "remove");
     (external && writes).then(|| {
         format!(
-            "Thoth's `{tool}` {action} is off while the external dictionary is on: the household \
-             word list is wordhoard's, so use wordhoard's MCP `dictionary` tool"
+            "Thoth's `{tool}` {action} is off while the external dictionary is on: the shared word \
+             list is edited in the service that owns it, so use that service's MCP `dictionary` tool"
         )
     })
 }
@@ -416,7 +416,7 @@ fn device_name(configured: &str) -> String {
         .unwrap_or_else(|| "thoth".to_string())
 }
 
-/// The app password: from the broker through the credential helper when one is
+/// The app password: from the credential helper when one is
 /// set (held in memory only, never written), else the manually entered one.
 async fn resolve_password(helper: &str) -> Result<String, String> {
     let helper = helper.trim();
@@ -630,7 +630,7 @@ mod tests {
         }
     }
     fn client(server: &mockito::ServerGuard) -> Client {
-        Client::new(&server.url(), "u", "p", "huginn").unwrap()
+        Client::new(&server.url(), "u", "p", "laptop").unwrap()
     }
     const DOC: &str = r#"{"version":1,"entries":[{"from":"teh","to":"the","caseSensitive":false}],"canonicalTerms":[{"term":"LiteLLM","aliases":["lite llm"]},{"term":"Null","aliases":[],"policy":"aliasOnly","maxWords":null,"threshold":null}]}"#;
 
@@ -727,7 +727,7 @@ mod tests {
         let mut server = mockito::Server::new_async().await;
         let post = server
             .mock("POST", "/api/dictionary/changes")
-            .match_header("x-wordhoard-device", "huginn")
+            .match_header("x-wordhoard-device", "laptop")
             .match_header("authorization", "Basic dTpw")
             .match_body(mockito::Matcher::PartialJsonString(
                 r#"{"changes":[{"kind":"entry","op":"add","from":"foo","to":"bar"}]}"#.into(),
@@ -804,7 +804,7 @@ mod tests {
     #[tokio::test]
     async fn offline_errors_and_the_last_good_file_survives_a_restart() {
         // Nothing listens on port 1: the read fails, the caller changes nothing.
-        let c = Client::new("http://127.0.0.1:1", "u", "p", "huginn").unwrap();
+        let c = Client::new("http://127.0.0.1:1", "u", "p", "laptop").unwrap();
         assert!(
             reconcile(&c, None, &doc(vec![], vec![]), None)
                 .await

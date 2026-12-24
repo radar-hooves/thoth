@@ -22,7 +22,6 @@ pub mod whisper;
 
 pub use filter::{FilterOptions, OutputFilter};
 pub use gate::Priority;
-pub use manifest::{ModelInfo, fetch_model_manifest, get_manifest_update_time};
 
 use crate::TELEMETRY_TARGET;
 use crate::error::Error;
@@ -429,7 +428,6 @@ const MIN_SPEECH_RMS: f32 = 0.002;
 /// Runs at [`Priority::Interactive`]: this is the entry point the live dictation
 /// pipeline uses, so it takes the model ahead of queued background file jobs.
 /// Background callers must use [`transcribe_file_with_priority`] instead.
-#[tauri::command]
 pub fn transcribe_file(audio_path: String) -> Result<String, Error> {
     tauri_plugin_telemetry::traced_sync("transcribe_file", || {
         transcribe_file_with_priority(audio_path, Priority::Interactive)
@@ -879,7 +877,6 @@ pub fn is_transcription_ready() -> bool {
 }
 
 /// Get the current transcription backend
-#[tauri::command]
 pub fn get_transcription_backend() -> Option<String> {
     {
         get_service().lock().as_ref().map(|s| match s.backend() {
@@ -913,22 +910,6 @@ fn model_directory_for_selection(configured: Option<&str>) -> PathBuf {
         .unwrap_or("ggml-large-v3-turbo");
 
     manifest::get_model_directory(resolved_id)
-}
-
-/// Get the whisper model directory path
-#[tauri::command]
-pub fn get_whisper_model_directory() -> String {
-    {
-        whisper::get_whisper_model_directory()
-            .to_string_lossy()
-            .to_string()
-    }
-}
-
-/// Check if a whisper model is downloaded
-#[tauri::command]
-pub fn is_whisper_model_downloaded(model_id: String) -> bool {
-    whisper::is_whisper_model_downloaded(&model_id)
 }
 
 /// Filter transcription text to clean up filler words and formatting

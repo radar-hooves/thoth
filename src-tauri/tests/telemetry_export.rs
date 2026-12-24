@@ -3,7 +3,7 @@
 //! like it means.
 //!
 //! Runs against a local fake OTLP receiver (`mockito`, already a dev-dependency)
-//! standing in for the household's real collector — the exported bytes travel
+//! standing in for the real collector — the exported bytes travel
 //! the same OTLP/HTTP path either way. `telemetry::init` is process-global and
 //! callable once, which is exactly why this lives in its own `tests/*.rs`
 //! binary: the `thoth_lib` unit-test binary never calls `init`, so there is no

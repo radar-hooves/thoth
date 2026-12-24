@@ -7,7 +7,7 @@
 //! contraction glued to the canonical spelling ("Portcullis. You'll need" →
 //! "portcullis'll need").
 //!
-//! That artefact is unmistakable. "portcullis'm" and "godswood've" are not
+//! That artefact is unmistakable. "portcullis'm" and "driftwood've" are not
 //! English; a possessive is, so `'s` is not counted here.
 //!
 //! Point it at a corpus and run:

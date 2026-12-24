@@ -204,7 +204,7 @@ impl ThothMcp {
     }
 
     #[tool(
-        description = "Manage Thoth's personal dictionary (find/replace entries applied to transcriptions). Use this to view or change spelling corrections and word replacements. Action: list | add | update | delete | import | export. add requires from + to (+ optional caseSensitive). update/delete identify the entry EITHER by from (its own text — preferred, refuses if it is not unique) OR by index; update also requires to. import requires json — exactly what `export` returns, e.g. {\"entries\":[{\"from\":\"x\",\"to\":\"y\",\"caseSensitive\":false}]}; a bare array of those entry objects also works (+ optional merge, default true: dedupe by `from`; false replaces the whole dictionary). Returns: the entry list, each row carrying its index (list), a compact ack {ok, action, index, count} (add/update/delete), a count (import), or a JSON string (export). Off while Thoth's external dictionary is on: wordhoard's own `dictionary` tool is then the list."
+        description = "Manage Thoth's personal dictionary (find/replace entries applied to transcriptions). Use this to view or change spelling corrections and word replacements. Action: list | add | update | delete | import | export. add requires from + to (+ optional caseSensitive). update/delete identify the entry EITHER by from (its own text — preferred, refuses if it is not unique) OR by index; update also requires to. import requires json — exactly what `export` returns, e.g. {\"entries\":[{\"from\":\"x\",\"to\":\"y\",\"caseSensitive\":false}]}; a bare array of those entry objects also works (+ optional merge, default true: dedupe by `from`; false replaces the whole dictionary). Returns: the entry list, each row carrying its index (list), a compact ack {ok, action, index, count} (add/update/delete), a count (import), or a JSON string (export). Off while Thoth's external dictionary is on: the `dictionary` tool of the service that owns the shared word list is then the list."
     )]
     async fn dictionary(
         &self,
@@ -329,7 +329,7 @@ impl ThothMcp {
     }
 
     #[tool(
-        description = "Manage Thoth's canonical-term registry (phonetic/fuzzy snapping of acoustic variants to a registered spelling). Register a term ONCE and all acoustic/spelling variants auto-snap to it. Action: list | add | update | remove | suggest. add/update require term; update/remove also require index (from `list`). NOTE: update REPLACES the whole term — omit `aliases` and the term keeps none, omit `policy` and it resets to aliasOnly; read the current term with `list` first and send back everything you want kept. policy: aliasOnly (default, exact aliases only), phonetic (AND gate: Double-Metaphone key match AND edit-distance >= 0.55), conservative (same AND gate, higher 0.85 threshold for terms that collide with common words). `suggest` reads the transcription history and reports spellings that look like a registered term but were NOT snapped to it — the mis-hearings still escaping, ranked by how often they occur, each with the term's own frequency and a line of context. It is ADVISORY and changes nothing: judge each row (an ordinary English word will read as one in its context) and register the real ones with `update`. Returns: the term list (list), a compact ack {ok, action, index, count} (add/update/remove), or the candidate list (suggest). add/update/remove are off while Thoth's external dictionary is on: wordhoard's own `dictionary` tool is then the list."
+        description = "Manage Thoth's canonical-term registry (phonetic/fuzzy snapping of acoustic variants to a registered spelling). Register a term ONCE and all acoustic/spelling variants auto-snap to it. Action: list | add | update | remove | suggest. add/update require term; update/remove also require index (from `list`). NOTE: update REPLACES the whole term — omit `aliases` and the term keeps none, omit `policy` and it resets to aliasOnly; read the current term with `list` first and send back everything you want kept. policy: aliasOnly (default, exact aliases only), phonetic (AND gate: Double-Metaphone key match AND edit-distance >= 0.55), conservative (same AND gate, higher 0.85 threshold for terms that collide with common words). `suggest` reads the transcription history and reports spellings that look like a registered term but were NOT snapped to it — the mis-hearings still escaping, ranked by how often they occur, each with the term's own frequency and a line of context. It is ADVISORY and changes nothing: judge each row (an ordinary English word will read as one in its context) and register the real ones with `update`. Returns: the term list (list), a compact ack {ok, action, index, count} (add/update/remove), or the candidate list (suggest). add/update/remove are off while Thoth's external dictionary is on: the `dictionary` tool of the service that owns the shared word list is then the list."
     )]
     async fn canonical(
         &self,
@@ -656,7 +656,10 @@ mod external_dictionary_tests {
         }
         for action in ["add", "update", "remove"] {
             let msg = refusal(true, "canonical", action).expect(action);
-            assert!(msg.contains("wordhoard's MCP `dictionary` tool"), "{msg}");
+            assert!(
+                msg.contains("that service's MCP `dictionary` tool"),
+                "{msg}"
+            );
         }
         assert_eq!(refusal(true, "canonical", "list"), None);
         assert_eq!(refusal(true, "canonical", "suggest"), None);

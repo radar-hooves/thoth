@@ -7,7 +7,7 @@
 
 use anyhow::{Result, anyhow};
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Transcription service using Parakeet TDT model
 pub struct TranscriptionService {
@@ -188,37 +188,9 @@ impl TranscriptionService {
     }
 }
 
-/// Get the default model directory path
-pub fn get_model_directory() -> PathBuf {
-    crate::config::data_dir().join("models").join("parakeet")
-}
-
-/// Check if the model is downloaded
-pub fn is_model_downloaded() -> bool {
-    let model_dir = get_model_directory();
-    model_dir.join("encoder.int8.onnx").exists()
-        && model_dir.join("decoder.int8.onnx").exists()
-        && model_dir.join("joiner.int8.onnx").exists()
-        && model_dir.join("tokens.txt").exists()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[serial_test::serial]
-    fn test_get_model_directory() {
-        let dir = get_model_directory();
-        assert!(dir.ends_with("parakeet"));
-        assert!(dir.to_string_lossy().contains(".thoth"));
-    }
-
-    #[test]
-    fn test_is_model_downloaded() {
-        // May or may not be downloaded depending on environment
-        let _result = is_model_downloaded();
-    }
 
     #[test]
     fn test_service_creation_missing_model() {
@@ -227,18 +199,4 @@ mod tests {
     }
 
     // Integration test - only runs if model is downloaded
-    #[test]
-    #[ignore] // Run with: cargo test -- --ignored
-    fn test_transcription() {
-        if !is_model_downloaded() {
-            println!("Model not downloaded, skipping test");
-            return;
-        }
-
-        let model_dir = get_model_directory();
-        let _service = TranscriptionService::new(&model_dir).expect("Failed to create service");
-
-        // Would need a test audio file to actually test transcription
-        println!("Service created successfully");
-    }
 }
