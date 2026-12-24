@@ -111,8 +111,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Build tray (template icon = macOS auto-tints for light/dark mode)
     let _tray = TrayIconBuilder::with_id("main")
-        .icon(icon)
-        .icon_as_template(true)
+        .icon_templated(icon)
         .menu(&menu)
         .tooltip(format!("Thoth - Voice Transcription\n{}", shortcut_hint))
         .show_menu_on_left_click(true)
@@ -581,17 +580,14 @@ pub fn set_recording_state(app: &AppHandle, is_recording: bool) {
 
     // Update tray icon
     if let Some(tray) = app.tray_by_id("main") {
-        let icon = if is_recording {
-            create_recording_icon()
+        // Idle = template (macOS auto-tints), recording = coloured
+        let result = if is_recording {
+            tray.set_icon(Some(create_recording_icon()))
         } else {
-            create_idle_icon()
+            tray.set_icon_templated(Some(create_idle_icon()))
         };
-        if let Err(e) = tray.set_icon(Some(icon)) {
+        if let Err(e) = result {
             tracing::warn!("Failed to update tray icon: {}", e);
-        }
-        // Template mode: idle = template (macOS auto-tints), recording = coloured
-        if let Err(e) = tray.set_icon_as_template(!is_recording) {
-            tracing::warn!("Failed to set icon template mode: {}", e);
         }
     }
 

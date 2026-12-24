@@ -84,16 +84,16 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 # into the factory's kits/rust (telemetry-rs#55, then full-stack-app-template#55
 # onto the public app-factory repo, master-project#233); the Tauri wiring is
 # the plugin below.
-telemetry = { git = "https://github.com/radar-hooves/app-factory", tag = "v2026.12.15" }
+telemetry = { git = "https://github.com/radar-hooves/app-factory", tag = "v2026.12.34" }
 # The one `.plugin(...)` call that switches the telemetry contract on: init off
 # the async runtime, the Guard dropped on RunEvent::Exit, allow-listed command
 # spans with no argument capture (traced for an async command, traced_sync for
 # one that must stay sync and can fail, traced_sync_value for
 # one that must stay sync and cannot), the Settings-pane commands, the process
 # sampler.
-tauri-plugin-telemetry = { git = "https://github.com/radar-hooves/app-factory", tag = "v2026.12.15" }
+tauri-plugin-telemetry = { git = "https://github.com/radar-hooves/app-factory", tag = "v2026.12.34" }
 # Centred macOS traffic lights and a tray that cannot take the app down.
-desktop-shell = { git = "https://github.com/radar-hooves/app-factory", tag = "v2026.12.15" }
+desktop-shell = { git = "https://github.com/radar-hooves/app-factory", tag = "v2026.12.34" }
 # `json` for the request builders; the crate forwards it to reqwest.
 reqwest-middleware = { version = "0.5", features = ["json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std"] }
@@ -119,7 +119,7 @@ schemars = "1"
 getrandom = "0.4"
 
 # Persistence
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Keyboard capture (for shortcut recording)
 device_query = "4.0"
@@ -133,10 +133,10 @@ thiserror = "2.0"
 tracing = "0.1"
 uuid = { version = "1.0", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 dirs = "7.0"
 # Process RSS/CPU sampling for telemetry (own process only, no whole-system scan).
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 arboard = "3.4"
 enigo = "0.6"
 open = "5"
@@ -147,7 +147,7 @@ unicode-normalization = "0.1"
 num_cpus = "1.17"
 tempfile = "3.25"
 # Basic-auth header for the word-list publishing WebDAV client.
-base64 = "0.22"
+base64 = "0.23"
 
 # Desktop-specific (macOS, Windows, Linux)
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -195,7 +195,7 @@ vulkan = ["whisper-rs/vulkan"]
 # whisper-rs - GPU features enabled via --features flag
 whisper-rs = { version = "0.16", default-features = false }
 # XDG Desktop Portal for Wayland global shortcuts
-ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
 # X11 support for display server detection and mouse tracking
 x11rb = { version = "0.14", features = ["allow-unsafe-code"] }
 

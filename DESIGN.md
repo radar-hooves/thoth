@@ -32,7 +32,7 @@ The household design language and binding constants live in two places:
 Thoth's vendored `src/lib/components/ui/` primitives with a `@poodle64/ui` equivalent now import from the package. Three primitives stay local because the package genuinely does not ship them:
 
 - **`form`** -- deliberately excluded upstream (a Formsnap/Superforms binding layer is an application-architecture choice, not a design one; see `@poodle64/ui`'s README).
-- **`radio-group`**, **`context-menu`** -- not yet added to the shared package (no app has migrated them upstream yet); Thoth's local copies are not drift, per `20-sveltekit-frontend.md`'s "genuinely missing" carve-out.
+- **`radio-group`** -- not yet added to the shared package (no app has migrated it upstream yet); Thoth's local copy is not drift, per `20-sveltekit-frontend.md`'s "genuinely missing" carve-out.
 
 `scroll-area` was vendored but had zero importers in Thoth's codebase and was deleted outright rather than migrated.
 

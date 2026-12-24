@@ -24,7 +24,7 @@
         pkg = builtins.fromJSON (builtins.readFile ./package.json);
         # The kit crates are git dependencies of one repository, so one hash
         # covers them all; `scripts/update-kit-hash.sh` sets it from Cargo.lock.
-        kitHash = "sha256-a3+BILNNV/4PlRYbnpwBgjlKNwXiqZZZEZ62/wx6FEE=";
+        kitHash = "sha256-wqoypDJoqgnn8uIiMPyVjbNC0R6YJRaeeRwavt34XgM=";
 
         # Rust toolchain with Tauri prerequisites
         rustToolchain = pkgs.rust-bin.stable.latest.default.override {
@@ -348,7 +348,7 @@
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
             fetcherVersion = 3;
-            hash = "sha256-yeuS/0s5ccVcR3Hu/ONHMK9BGW5pvjApqOObe+J16zY=";
+            hash = "sha256-D9RO5tV0HQ8jZ3RJ6Gfi9ZMXJGU3t602nYwmrqbYYuY=";
           };
 
           nativeBuildInputs = with pkgs; [

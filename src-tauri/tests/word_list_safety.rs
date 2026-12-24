@@ -15,6 +15,7 @@ async fn a_truncated_dictionary_sends_nothing_until_repaired() {
     let dir = tempfile::tempdir().unwrap();
     // SAFETY: the only test in this binary, and nothing has read the variable yet.
     unsafe { std::env::set_var("THOTH_DATA_DIR", dir.path()) };
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let mut server = mockito::Server::new_async().await;

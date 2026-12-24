@@ -167,6 +167,8 @@ pub(crate) fn ensure_crypto_provider() {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| {
+        // Deprecated for lacking post-quantum suites; aws-lc-rs will not build (above).
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }

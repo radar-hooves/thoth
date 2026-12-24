@@ -11,9 +11,12 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-fn system() -> &'static Mutex<System> {
-    static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
-    SYSTEM.get_or_init(|| Mutex::new(System::new()))
+/// `None` where the platform's system information cannot be opened.
+fn system() -> Option<&'static Mutex<System>> {
+    static SYSTEM: OnceLock<Option<Mutex<System>>> = OnceLock::new();
+    SYSTEM
+        .get_or_init(|| System::new().ok().map(Mutex::new))
+        .as_ref()
 }
 
 /// Refresh this process's own memory and CPU, and emit one `process_metrics`
@@ -22,7 +25,10 @@ fn system() -> &'static Mutex<System> {
 /// than only a point in time.
 pub fn sample(reason: &'static str) {
     let pid = Pid::from_u32(std::process::id());
-    let mut sys = system().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(system) = system() else {
+        return;
+    };
+    let mut sys = system.lock().unwrap_or_else(|e| e.into_inner());
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         false,
