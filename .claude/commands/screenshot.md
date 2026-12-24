@@ -14,7 +14,7 @@ Capture screenshots of running Thoth windows for documentation.
 ### 1. Create output directory
 
 ```bash
-mkdir -p docs/branding
+mkdir -p docs/design
 ```
 
 ### 2. Discover Thoth windows
@@ -44,7 +44,7 @@ The `$ARGUMENTS` value controls what gets captured:
 For each window to capture, run:
 
 ```bash
-screencapture -l <windowID> -o -x docs/branding/<filename>.png
+screencapture -l <windowID> -o -x docs/design/<filename>.png
 ```
 
 **Filename convention**: derive from the window name:
@@ -65,8 +65,8 @@ Read each captured PNG to verify it captured correctly. Show the image to confir
 List all captured screenshots with their file paths and dimensions:
 
 ```
-docs/branding/settings.png (680x580)
-docs/branding/history.png (860x580)
+docs/design/settings.png (680x580)
+docs/design/history.png (860x580)
 ```
 
 ## Notes

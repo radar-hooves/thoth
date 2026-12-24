@@ -7,7 +7,7 @@ status: "on @poodle64/design-tokens and @poodle64/ui, with the drift and craft g
 
 ## Current state
 
-Thoth's theme is **Scribe Amber**, light and dark, wired onto `@poodle64/design-tokens` + `@poodle64/ui` in `src/app.css`: a warm amber primary, warm neutrals in OKLCH, set as a full surface-ladder override of the shared `--ds-color-*` tokens (`:root` light, `.dark` dark). Dark is the default. `Settings › App › Appearance` (system, light, dark) sets the native window theme, and every page follows it through `prefers-color-scheme` (`ModeWatcher` in system mode, `static/theme-seed.js` before first paint). Text holds 4.5:1 on every surface, which is why the light primary is darker than the dark one. The recording indicator floats over anything and stays on the dark tokens.
+Thoth's theme is **Scribe Amber**, light and dark, wired onto `@poodle64/design-tokens` + `@poodle64/ui` in `src/app.css`: a warm amber primary, warm neutrals in OKLCH, set as a full surface-ladder override of the shared `--ds-color-*` tokens (`:root` light, `.dark` dark). Dark is the default. `Settings › App › Appearance` (system, light, dark) sets the native window theme, and every page follows it through `prefers-color-scheme` (`ModeWatcher` in system mode, `static/dark-seed.js` before first paint). Text holds 4.5:1 on every surface, which is why the light primary is darker than the dark one. The recording indicator floats over anything and stays on the dark tokens.
 
 The Settings window is the shared desktop frame (`SettingsWindow`, `SettingsGroup`, `SettingsRow`): four tabs, one line per setting, compact controls, long forms behind a dialogue.
 

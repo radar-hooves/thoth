@@ -68,7 +68,7 @@
   const original = $derived(!!selected && originalFor === selected.id && hasOriginal(selected));
   /** What Paste and ⌘C take: the selected record's text as shown. */
   const shownText = $derived.by(() => {
-    if (inTrash || !selected) return '';
+    if (inTrash || showImport || !selected) return '';
     return original ? selected.rawText! : selected.text;
   });
 
@@ -139,16 +139,21 @@
     }
   }
 
+  let pasting = false;
   async function paste() {
-    // Settle the search first, so Enter never pastes what it is about to filter out.
-    searchNow();
-    if (filtering) await historyStore.loadAll();
-    await tick();
-    if (!shownText.trim()) return;
+    if (pasting) return;
+    pasting = true;
     try {
+      // Settle the search first, so Enter never pastes what it is about to filter out.
+      searchNow();
+      if (filtering) await historyStore.loadAll();
+      await tick();
+      if (!shownText.trim()) return;
       await invoke('paste_to_previous_app', { text: shownText });
     } catch (e) {
       toast.error(`Could not paste: ${e}`);
+    } finally {
+      pasting = false;
     }
   }
 
@@ -228,7 +233,7 @@
       move(event.key === 'Home' ? 0 : items.length - 1);
     } else if (event.key === 'Enter' && free && !mod && !event.repeat && !inTrash) {
       void paste();
-    } else if (event.key === ' ' && free && !(inSearch && typed)) {
+    } else if (event.key === ' ' && free && !showImport && !(inSearch && typed)) {
       player?.toggle();
     } else if (mod && event.key === 'a' && !inSearch && !inTrash) {
       void historyStore.loadAll().then(() => (checkedIds = new Set(items.map((r) => r.id))));

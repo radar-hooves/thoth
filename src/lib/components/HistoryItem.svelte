@@ -53,13 +53,23 @@
           <Checkbox {checked} class="pointer-events-none mt-0.5" tabindex={-1} />
         {/if}
         <div class="flex min-w-0 flex-1 flex-col gap-1">
-          <p class="line-clamp-2 text-[0.8125rem] leading-snug break-words">
-            {#if preview}
-              <Highlight text={preview} {query} />
-            {:else}
-              <span class="text-muted-foreground italic">No words came back</span>
+          <div class="flex items-start gap-2">
+            <p class="line-clamp-2 min-w-0 flex-1 text-[0.8125rem] leading-snug break-words">
+              {#if preview}
+                <Highlight text={preview} {query} />
+              {:else}
+                <span class="text-muted-foreground italic">No words came back</span>
+              {/if}
+            </p>
+            {#if selected && query.trim()}
+              <kbd
+                class="bg-muted border-border-strong text-foreground flex-none rounded border px-1.5 font-mono text-[0.6875rem]"
+                aria-hidden="true"
+              >
+                ↵
+              </kbd>
             {/if}
-          </p>
+          </div>
           <div class="text-muted-foreground flex items-center justify-between text-[0.71875rem]">
             <span class="tabular-nums">
               {timeLabel(item.timestamp)}{item.duration > 0

@@ -38,3 +38,36 @@ test.describe('frontend boot', () => {
     expect(height).toBe(page.viewportSize()!.height);
   });
 });
+
+test('Return pastes nothing while the import pane covers the selection', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('option').first()).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      pastes: number;
+      __TAURI_INTERNALS__: { invoke: (cmd: string, ...rest: unknown[]) => unknown };
+    };
+    const { invoke } = w.__TAURI_INTERNALS__;
+    w.pastes = 0;
+    w.__TAURI_INTERNALS__.invoke = (cmd, ...rest) => {
+      if (cmd === 'paste_to_previous_app') w.pastes++;
+      return invoke(cmd, ...rest);
+    };
+  });
+  const pastes = () => page.evaluate(() => (window as unknown as { pastes: number }).pastes);
+  const list = page.getByRole('listbox');
+  const pane = page.getByText('Drop audio or video here');
+
+  await list.press('Enter');
+  await expect.poll(pastes).toBe(1);
+
+  await page.getByRole('button', { name: /Transcribe file/ }).click();
+  await expect(pane).toBeVisible();
+  await list.press('Enter');
+
+  // Moving the selection closes the pane; the next Return is the second paste.
+  await list.press('ArrowDown');
+  await expect(pane).toBeHidden();
+  await list.press('Enter');
+  await expect.poll(pastes).toBe(2);
+});

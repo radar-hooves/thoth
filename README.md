@@ -20,7 +20,7 @@
 </div>
 
 <div align="center">
-<img src="docs/branding/hero.gif" alt="Thoth in action" width="760" />
+<img src="docs/design/history.png" alt="The History window searching past dictations" width="760" />
 </div>
 
 Voice input on the desktop is usually cloud-dependent, subscription-bound, or a
@@ -102,7 +102,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 </table>
 
 <div align="center">
-<img src="docs/branding/overview.png" width="720" alt="Thoth" />
+<img src="docs/design/settings.png" width="640" alt="The Settings window on its Words tab" />
 </div>
 
 ---
