@@ -863,7 +863,7 @@ mod tests {
         store_doc(&last_good_path(), &doc(vec![], vec![])).unwrap();
         let mut server = mockito::Server::new_async().await;
         crate::config::patch_config(json!({"external_dictionary":{
-            "enabled":true,"url":server.url(),"credential_helper":"echo p","device":"huginn"
+            "enabled":true,"url":server.url(),"credential_helper":"echo p","device":"test-mac"
         }}))
         .unwrap();
         server

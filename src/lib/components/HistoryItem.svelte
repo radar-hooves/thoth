@@ -68,7 +68,7 @@
 </script>
 
 <ContextMenu.Root>
-  <ContextMenu.Trigger>
+  <ContextMenu.Trigger class="select-none">
     {#snippet child({ props })}
       <button
         {...props}
