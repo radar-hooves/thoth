@@ -35,7 +35,8 @@ From the user's point of view there are only two things that matter:
 - Am I capturing audio right now? → RECORDING
 - Am I not? → IDLE (even if a previous clip is still transcribing in the background)
 
-So the **only** input is "press", and the rule is dead simple:
+In the default toggle mode the only input is "press" (hands-free, hold-to-record and
+tap-or-hold differ in how a recording ends):
 
 | You are…              | You press → | Sound | Action                       |
 | --------------------- | ----------- | ----- | ---------------------------- |

@@ -2,12 +2,12 @@
 
 Thoth's word list is one JSON document (the format below) carrying the dictionary and the canonical terms. It has two homes, both off by default, so a public build with neither set is purely local:
 
-- **External dictionary** (**Settings > App > Advanced > Word list sync > Shared service**): the household's dictionary service, wordhoard, is the source of truth. This is the read contract.
+- **External dictionary** (**Settings > App > Advanced > Word list sync > Shared service**): a dictionary service that speaks the calls below is the source of truth. This is the read contract.
 - **Word list publishing** (WebDAV file, **Word list sync > Publish file**): Thoth writes its own file. It remains as the seed for a fresh service (`POST /api/dictionary/import` takes this file) and for setups with no service. It pauses while the external dictionary is on.
 
 ## External dictionary
 
-Set the service URL, the device's login and the device's own identity-provider app password. The password comes from a **credential helper** when one is set: a command whose output is the password, run the way `telemetry.headers_helper` is, held in memory only and never written (for a broker credential with `username` and `password` fields, `portcullis exec --identity <id> --broker <url> --vend P=<credential>.password -- sh -c 'printf %s "$P"'`, with the username typed in Settings). Set, the helper is the only source. With none (a build with no broker), the password typed in Settings is used, kept in `~/.thoth/wordhoard_password`, owner-only, never in `config.json`. The device name is sent with every write; empty uses the hostname. Turning it on **replaces the local lists** with the service's; the previous ones are saved to `~/.thoth/dictionary_before_external.json`. Edits made while it is off stay on this machine and are never sent.
+Set the service URL, the device's login and the device's own identity-provider app password. The password comes from a **credential helper** when one is set: a command whose output is the password, run the way `telemetry.headers_helper` is, held in memory only and never written. Set, the helper is the only source. With none, the password typed in Settings is used, kept in `~/.thoth/wordhoard_password`, owner-only, never in `config.json`. The device name is sent with every write; empty uses the hostname. Turning it on **replaces the local lists** with the service's; the previous ones are saved to `~/.thoth/dictionary_before_external.json`. Edits made while it is off stay on this machine and are never sent.
 
 | Call | What |
 | --- | --- |
@@ -26,7 +26,7 @@ The rest of this page is the document format, shared by both homes.
 
 ## WebDAV publishing
 
-- **Edits in Thoth reach the file within a few seconds**, whatever made them — the dictionary editor, an import, the MCP `dictionary`/`canonical` tools (which refuse their writes while the external dictionary is on: wordhoard's own MCP `dictionary` tool is then the list). A burst of edits becomes one write.
+- **Edits in Thoth reach the file within a few seconds**, whatever made them — the dictionary editor, an import, the MCP `dictionary`/`canonical` tools (which refuse their writes while the external dictionary is on: the service's own tools then edit the list). A burst of edits becomes one write.
 - **Publish now** writes the file immediately.
 - **Thoth is the single writer.** Publishing is one-way: the file is never read back, and a change made in the file itself is overwritten by the next publish. If a second writer ever appears, two-way sync can be added then — with a merge policy and its own format version.
 
@@ -64,7 +64,7 @@ The file is plain HTTP with basic auth — no locking protocol, no WebDAV-specif
 
 1. `GET` the URL with basic auth, parse the JSON, apply the entries and terms to your own text path.
 2. Read on your own cadence and cache as you like; the file changes only when the lists change.
-3. Treat the file as read-only: Thoth overwrites it on the next save and does not merge. If you need to change a correction, change it in Thoth's app; an agent uses Thoth's MCP `dictionary`/`canonical` tools, or wordhoard's own MCP `dictionary` tool when Thoth's external dictionary is on.
+3. Treat the file as read-only: Thoth overwrites it on the next save and does not merge. If you need to change a correction, change it in Thoth's app; an agent uses Thoth's MCP `dictionary`/`canonical` tools, or the service's own tools when the external dictionary is on.
 
 ## Settings reference
 

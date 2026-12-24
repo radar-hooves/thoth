@@ -42,7 +42,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 - Or whisper.cpp with GPU acceleration (Metal on macOS, CUDA/ROCm/Vulkan on Linux, Vulkan on Windows)
 - A cross-platform Parakeet (sherpa-onnx) engine as well
 - Live dictation: a streaming model (NVIDIA Nemotron Speech Streaming) shows your words as you speak, at your text cursor
-- Nothing leaves your machine; no telemetry unless you set `OTEL_EXPORTER_OTLP_ENDPOINT`, and never the text; works offline; voice-activity detection trims the silence
+- Nothing leaves your machine; no telemetry unless you name a collector, and never the text; works offline; voice-activity detection trims the silence
 
 </td>
 <td width="50%">
@@ -74,7 +74,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 - Post-process locally with Ollama or any OpenAI-compatible endpoint
 - Built-in prompts (grammar, tone, conciseness, summarise) plus your own
 - Length-constrained so it tidies without rewriting
-- Opt-in and clipboard-context aware
+- Off until you turn it on
 
 </td>
 </tr>
@@ -84,7 +84,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 **History and export**
 
 - A History window with search, waveform playback and statistics, opened with Command-Shift-H (Ctrl-Shift-H elsewhere); on macOS, Return pastes into the app you came from
-- Original and AI-enhanced versions side by side
+- Switch between the original and the AI-enhanced version
 - Export to JSON, CSV, or TXT
 - Recordings and text are kept until you delete them, in SQLite
 
@@ -93,7 +93,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 
 **Automation and MCP**
 
-- Opt-in loopback control API (token-authenticated, never network-exposed)
+- Loopback control API (token-authenticated, never network-exposed)
 - A bundled Model Context Protocol server so an LLM assistant can drive the dictionary, settings, and history, or transcribe a file
 - On by default for local assistants; toggle live, no restart
 
@@ -192,8 +192,8 @@ pnpm tauri build  # Production build
 <details>
 <summary><strong>Requirements</strong></summary>
 
-- macOS 14.0+ or Linux
-- Rust 1.87+ (2024 edition)
+- macOS 14.0+, Linux, or Windows 11 (cross-built from Linux)
+- Rust 1.95+ (2024 edition)
 - Node.js 20+
 - pnpm
 

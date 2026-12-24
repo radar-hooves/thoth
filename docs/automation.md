@@ -14,7 +14,7 @@ Default address: `http://127.0.0.1:8765`. If 8765 clashes with something else, c
 
 ## Your token
 
-Open **Settings > App > Advanced** to reveal, copy or rotate the token (on the **Local HTTP API** row). Rotating it invalidates the old one immediately, so any connected client must be updated with the new value. The token also lives in `~/.thoth/config.json`; treat it like a password.
+Open **Settings > App > Advanced** to reveal, copy or rotate the token (on the **Local HTTP API** row). Rotating it invalidates the old one immediately, so any connected client must be updated with the new value. The token lives in `~/.thoth/control_api_token`; treat it like a password.
 
 A quick health check from a terminal (every route, `/health` included, takes the token):
 
@@ -45,13 +45,14 @@ Once connected, the assistant can call these tools:
 | `dictionary`               | List, add, update, delete, import, or export flat dictionary entries                     |
 | `canonical`                | List, add, update, remove, or suggest canonical terms (see the [Dictionary guide](dictionary.md)) |
 | `setting`                  | Read or change a setting                                                                 |
-| `transcription`            | List or search past transcriptions, fetch one, or get stats                              |
+| `transcription`            | List or search past transcriptions, fetch or delete one, or get stats                              |
 | `transcribe_file`          | Transcribe a local audio file as a background job                                        |
 | `transcribe_status`        | Check on a `transcribe_file` job                                                         |
+| `recording`                | Start, stop or toggle a recording, as the record key does                                |
 | `get_state` / `get_system` | Read the app's current state and system/model info                                       |
 | `list_prompts`             | List the available AI-enhancement prompts                                                |
 
-Destructive and system actions (starting a recording, changing audio devices, quitting) are intentionally not exposed; the surface mirrors what you can do safely in the GUI.
+Clearing all history and quitting are intentionally not exposed.
 
 For example, you can ask your assistant to "add _portcullis_ to my Thoth dictionary so it stops being misheard", or "transcribe `/Users/you/voice-memo.m4a` and summarise it"; the assistant calls `canonical`/`dictionary` or `transcribe_file` on your behalf. `transcribe_file` needs an **absolute** path — a `~`-relative one is rejected even though the tool describes itself as accepting one. `get_state` reflects only the live-recording pipeline (idle/recording/processing) and does not track a `transcribe_file` background job's progress; poll `transcribe_status` for that instead.
 

@@ -63,9 +63,9 @@ Everything is ready. Try it:
 3. Speak a sentence or two, naturally.
 4. Press the hotkey again to stop.
 
-Thoth transcribes what you said and inserts the text at your cursor, in whatever app you are using. That is the whole loop: press, speak, press, text appears.
+Thoth transcribes what you said and pastes the text at your cursor, in whatever app you are using. That is the whole loop: press, speak, press, text appears.
 
-Behind the scenes Thoth inserts the text either by simulating typing or by a quick paste; if it pastes, it restores whatever was on your clipboard afterwards, so your copy-paste is not disturbed.
+Whatever was on your clipboard is put back afterwards, so your copy-paste is not disturbed.
 
 ## Finding what you said
 
@@ -77,7 +77,7 @@ The basics work now. These extras are worth a look when you are ready.
 
 ### Dictation cleanup and output filters
 
-Thoth tidies every transcription with one cleanup stage, on by default (**Smart dictation cleanup** under **Settings > Words**, in **Text tidying & paste**, switches the whole stage off): numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. The same stage runs in the Rootstock keyboard. Spacing, punctuation, sentence case and voice formatting commands remain toggles in the same section.
+Thoth tidies every transcription with one cleanup stage, on by default (**Smart dictation cleanup** under **Settings > Words**, in **Text tidying & paste**, switches the whole stage off): numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. Spacing, punctuation, sentence case and voice formatting commands remain toggles in the same section.
 
 ### Personal dictionary
 
@@ -89,19 +89,20 @@ If you run [Ollama](https://ollama.com) (a tool for running language models loca
 
 ### Automating Thoth
 
-Thoth has an opt-in local control interface and a bundled assistant connector, so an AI assistant or a script on the same machine can drive the dictionary, settings, and history, or transcribe audio files for you. See [automation.md](automation.md).
+Thoth has a local control interface and a bundled assistant connector, both on by default and reachable only from this machine, so an AI assistant or a script on the same machine can drive the dictionary, settings, and history, or transcribe audio files for you. See [automation.md](automation.md).
 
 ### Where your data lives
 
 Everything Thoth stores sits in a single hidden folder in your home directory, **`~/.thoth/`** (the leading dot means the folder is hidden by default):
 
-| Path                       | What it holds                                  |
-| -------------------------- | ---------------------------------------------- |
-| `~/.thoth/config.json`     | Your settings                                  |
-| `~/.thoth/dictionary.json` | Your personal dictionary and canonical terms   |
-| `~/.thoth/models/`         | Downloaded speech models                       |
-| `~/.thoth/thoth.db`        | Your transcription history (a SQLite database) |
-| `~/.thoth/Recordings/`     | Saved audio recordings                         |
+| Path                            | What it holds                                  |
+| ------------------------------- | ---------------------------------------------- |
+| `~/.thoth/config.json`          | Your settings                                  |
+| `~/.thoth/dictionary.json`      | Your personal dictionary                       |
+| `~/.thoth/canonical_terms.json` | Your canonical terms                           |
+| `~/.thoth/models/`              | Downloaded speech models                       |
+| `~/.thoth/thoth.db`             | Your transcription history (a SQLite database) |
+| `~/.thoth/Recordings/`          | Saved audio recordings                         |
 
 Because it is all local and in one place, you can back it up, inspect it, or remove it yourself. Deleting `~/.thoth/` resets Thoth to a fresh state.
 

@@ -11,8 +11,7 @@ The Australian-spelling normalisation feature is built from the VARCON variant
 data (part of the English Speller Database / SCOWL), the same dataset that
 generates the en_AU Hunspell dictionary used by major browsers and office
 suites. The data is compiled into the dictation cleanup grammar
-(`src-tauri/data/dictation-itn/dictation-itn.bin`, built in rootstock's
-`tools/dictation-itn`).
+(`src-tauri/data/dictation-itn/dictation-itn.bin`).
 
 Source: <https://github.com/en-wl/wordlist> (VarCon 2020.12.07).
 

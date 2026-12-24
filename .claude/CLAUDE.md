@@ -27,7 +27,7 @@ Version bumps: `scripts/bump-version.sh`, the authority on which files carry a v
 
 Thoth's divergences from `canonical-app-shape.md` live in `.canonical-exceptions`.
 
-- The settings window takes the factory's tokens and primitives, not the web app shell (`canonical-app-shape.md` §Applicability); its frameless 54px title bar is the window's chrome.
+- Settings is the factory's desktop `SettingsWindow`, not the web app shell (`canonical-app-shape.md` §Applicability).
 
 ## Pitfalls
 

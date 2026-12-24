@@ -8,16 +8,15 @@ on the CPU offline once their model is downloaded.
 ## Build and package
 
 The [release workflow](../../.github/workflows/release.yaml) cross-builds the
-x64 NSIS installer on Atlas in Thoth's Nix dev shell. The Windows row selects
+x64 NSIS installer on a self-hosted Linux runner. The Windows row selects
 `parakeet,vulkan` through `src-tauri/windows-release.conf.json` and disables the
 default features. It stages the Vulkan import library and its Linux-host link
 alias from the flake, then creates the `PathCch.lib` case alias in a job-local
 directory.
 
 The row runs in the flake's `windows` dev shell, which sets `VULKAN_SDK`, prefixes
-`CMAKE_LIBRARY_PATH` with the Vulkan import library directory (nix re-derives it on
-entry, so a caller cannot). It selects CMake's `MultiThreaded` runtime to match
-Sherpa's static `/MT` archive. `SOURCE_DATE_EPOCH` selects GGML's portable CPU baseline and makes
+`CMAKE_LIBRARY_PATH` with the Vulkan import library directory and selects CMake's `MultiThreaded` runtime to match
+Sherpa's static `/MT` archive. The workflow's `SOURCE_DATE_EPOCH` selects GGML's portable CPU baseline and makes
 its build timestamp reproducible.
 
 `scripts/fetch-windows-vulkan-runtime.sh` verifies LunarG's pinned x64 runtime
@@ -41,7 +40,7 @@ initializes its built-in CPU backend. Thoth also retains its existing CPU retry
 when model initialization fails. GPU reporting reads the same exception-safe
 registry.
 
-Plain `parakeet` selects `sherpa-onnx-sys` 2.0.1's
+Plain `parakeet` selects `sherpa-onnx-sys`'s
 `win-x64-static-MT-Release-lib` archive, including static ONNX Runtime. In the
 release build, inspect the imports of `thoth.exe` and `vulkan-1.dll` before
 bundling. The app-local loader and Windows 11 system libraries, including the

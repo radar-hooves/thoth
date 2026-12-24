@@ -2,306 +2,137 @@
 
 ## Overview
 
-Thoth uses SQLite for transcription records and JSON files for configuration and dictionary data. All data is stored locally in the `~/.thoth/` directory.
-
-## Directory Structure
+Thoth keeps transcriptions in SQLite and configuration and word lists in JSON, all in `~/.thoth/` (`THOTH_DATA_DIR` overrides it).
 
 ```
 ~/.thoth/
-├── thoth.db           # SQLite database (transcriptions)
-├── config.json        # Application configuration
-├── dictionary.json    # Word replacement rules
-└── Recordings/        # Audio WAV files
-    └── thoth_recording_YYYYMMDD_HHMMSS.wav
+├── thoth.db              # Transcriptions and trash
+├── config.json           # Configuration
+├── dictionary.json       # Word replacements
+├── canonical_terms.json  # Canonical terms
+├── prompts.json          # Custom enhancement prompts
+├── control_api_token     # Local API token
+├── models/               # Downloaded models
+└── Recordings/           # thoth_recording_YYYYMMDD_HHMMSS.wav (UTC), 16 kHz mono
 ```
 
 ## SQLite Database
 
-### Location
+One connection (WAL, `busy_timeout = 5000`, `foreign_keys = ON`), opened at startup by `initialise_database`, which also runs pending migrations (tracked in the `migrations` table).
 
-The database is stored at `~/.thoth/thoth.db`.
+### `transcriptions`
 
-### Connection Management
+| Column                           | Type    | Description                                         |
+| -------------------------------- | ------- | --------------------------------------------------- |
+| `id`                             | TEXT    | UUID primary key                                    |
+| `text`                           | TEXT    | Final text                                          |
+| `raw_text`                       | TEXT    | The recogniser's words, when anything changed them  |
+| `duration_seconds`               | REAL    | Audio duration (nullable)                           |
+| `created_at`                     | TEXT    | ISO 8601 timestamp                                  |
+| `audio_path`                     | TEXT    | Recording path (nullable)                           |
+| `is_enhanced`                    | INTEGER | 1 if AI-enhanced                                    |
+| `enhancement_prompt`             | TEXT    | Prompt used (nullable)                              |
+| `transcription_model_name`       | TEXT    | Model used (nullable)                               |
+| `transcription_duration_seconds` | REAL    | Time to transcribe (nullable)                       |
+| `enhancement_model_name`         | TEXT    | Enhancement model (nullable)                        |
+| `enhancement_duration_seconds`   | REAL    | Time to enhance (nullable)                          |
 
-Each Tauri command creates a new database connection for thread safety. Foreign keys are enabled via pragma on connection open.
-
-### Schema Migrations
-
-Migrations are tracked in the `migrations` table and applied sequentially on application startup.
-
-```sql
-CREATE TABLE IF NOT EXISTS migrations (
-    version INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-```
-
-### Transcriptions Table
-
-Stores all transcription records with optional AI enhancement metadata.
-
-```sql
-CREATE TABLE IF NOT EXISTS transcriptions (
-    id TEXT PRIMARY KEY,
-    text TEXT NOT NULL,
-    raw_text TEXT,
-    duration_seconds REAL,
-    created_at TEXT NOT NULL,
-    audio_path TEXT,
-    is_enhanced INTEGER NOT NULL DEFAULT 0,
-    enhancement_prompt TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_transcriptions_created_at ON transcriptions(created_at);
-CREATE INDEX IF NOT EXISTS idx_transcriptions_is_enhanced ON transcriptions(is_enhanced);
-```
-
-#### Column Definitions
-
-| Column               | Type    | Description                                 |
-| -------------------- | ------- | ------------------------------------------- |
-| `id`                 | TEXT    | UUID primary key                            |
-| `text`               | TEXT    | Transcribed text (possibly enhanced)        |
-| `raw_text`           | TEXT    | Original text before enhancement (nullable) |
-| `duration_seconds`   | REAL    | Audio duration in seconds (nullable)        |
-| `created_at`         | TEXT    | ISO 8601 timestamp                          |
-| `audio_path`         | TEXT    | Path to audio file if retained (nullable)   |
-| `is_enhanced`        | INTEGER | 1 if AI-enhanced, 0 otherwise               |
-| `enhancement_prompt` | TEXT    | Enhancement prompt used (nullable)          |
-
-## Rust Data Structures
-
-### Transcription
-
-```rust
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Transcription {
-    /// Unique identifier (UUID).
-    pub id: String,
-    /// The transcribed text (possibly enhanced).
-    pub text: String,
-    /// Original text before enhancement (if any).
-    pub raw_text: Option<String>,
-    /// Duration of the audio in seconds.
-    pub duration_seconds: Option<f64>,
-    /// When the transcription was created (ISO 8601).
-    pub created_at: String,
-    /// Path to the audio file (if retained).
-    pub audio_path: Option<String>,
-    /// Whether the text has been enhanced by AI.
-    pub is_enhanced: bool,
-    /// Which enhancement prompt was used (if enhanced).
-    pub enhancement_prompt: Option<String>,
-}
-```
+The Rust `Transcription` struct serialises these in camelCase. The `trash` table holds the same columns plus `original_path`, `deleted_at` and `audio_moved`, so an entry can be restored.
 
 ## Configuration
 
-### Location
+`config.json` carries a schema `version` and the sections below.
 
-Configuration is stored at `~/.thoth/config.json` with schema versioning for migrations.
+### `audio`
 
-### Structure
+| Field          | Default | Description                              |
+| -------------- | ------- | ---------------------------------------- |
+| `device_id`    | none    | Input device (none = system default)     |
+| `sample_rate`  | 16000   | Sample rate in Hz                        |
+| `play_sounds`  | true    | Play recording cues                      |
+| `sound_volume` | 1.0     | Cue volume, 0.0 to 1.0                   |
+| `warm_stream`  | true    | Keep the input stream open between takes |
 
-```rust
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Config {
-    /// Schema version for migrations
-    pub version: u32,
-    /// Audio recording settings
-    pub audio: AudioConfig,
-    /// Transcription settings
-    pub transcription: TranscriptionConfig,
-    /// Keyboard shortcut settings
-    pub shortcuts: ShortcutConfig,
-    /// AI enhancement settings
-    pub enhancement: EnhancementConfig,
-    /// General application settings
-    pub general: GeneralConfig,
-    /// Recorder window settings
-    pub recorder: RecorderConfig,
-}
-```
+### `transcription`
 
-### AudioConfig
+| Field                       | Default | Description                                |
+| --------------------------- | ------- | ------------------------------------------ |
+| `model_id`                  | none    | Model (none = the manifest's recommended)  |
+| `live_words`                | false   | Show words while speaking                  |
+| `auto_copy`                 | false   | Copy to clipboard                          |
+| `auto_paste`                | true    | Paste at cursor                            |
+| `auto_submit`               | off     | `off`, `enter`, `ctrl_enter`, `cmd_enter`  |
+| `normalise_whitespace`      | true    | Collapse and trim whitespace               |
+| `cleanup_punctuation`       | true    | Fix spacing around punctuation             |
+| `sentence_case`             | false   | Capitalise sentences                       |
+| `voice_formatting_commands` | true    | "new line" / "new paragraph" become breaks |
+| `dictation_cleanup`         | true    | Numbers, units, fillers, AU spelling       |
+| `vocabulary_bias`           | true    | Feed the word lists to Whisper             |
+| `typing_tool`               | auto    | Preferred Linux typing tool                |
+| `model_idle_unload_secs`    | none    | Unload the model after idle (none = never) |
 
-| Field         | Type           | Default | Description                            |
-| ------------- | -------------- | ------- | -------------------------------------- |
-| `device_id`   | Option<String> | None    | Selected input device (None = default) |
-| `sample_rate` | u32            | 16000   | Sample rate in Hz                      |
-| `play_sounds` | bool           | true    | Play audio feedback sounds             |
+### `shortcuts`
 
-### TranscriptionConfig
+| Field                     | Default                                 | Description                       |
+| ------------------------- | --------------------------------------- | --------------------------------- |
+| `toggle_recording`        | `ShiftRight` on macOS, `F13` elsewhere  | Primary record key                |
+| `toggle_recording_alt`    | `CommandOrControl+Shift+Space`          | Alternative                       |
+| `copy_last`               | `F14`                                   | Copy last transcription           |
+| `toggle_enhancement`      | none                                    | Toggle AI enhancement             |
+| `open_history`            | `CommandOrControl+Shift+H`              | Show History                      |
+| `recording_mode`          | `toggle`                                | See below                         |
+| `hands_free_silence_secs` | 2.0                                     | Silence that ends hands-free (0.8–10) |
 
-| Field               | Type           | Default | Description                  |
-| ------------------- | -------------- | ------- | ---------------------------- |
-| `model_id`          | Option<String> | None    | Selected model ID            |
-| `language`          | String         | "en"    | Transcription language code  |
-| `auto_copy`         | bool           | true    | Auto-copy to clipboard       |
-| `auto_paste`        | bool           | true    | Auto-paste at cursor         |
-| `add_leading_space` | bool           | false   | Add space before pasted text |
+`recording_mode` is `toggle` (press to start and stop), `hands_free` (silence stops), `hold_to_record` (record while held) or `tap_or_hold` (tap latches, a hold stops on release).
 
-### ShortcutConfig
+### `enhancement`
 
-| Field                  | Type           | Default                        | Description                |
-| ---------------------- | -------------- | ------------------------------ | -------------------------- |
-| `toggle_recording`     | String         | "ShiftRight" on macOS, "F13" elsewhere | Primary recording shortcut |
-| `toggle_recording_alt` | Option<String> | "CommandOrControl+Shift+Space" | Alternative shortcut       |
-| `copy_last`            | Option<String> | "F14"                          | Copy last transcription    |
-| `recording_mode`       | RecordingMode  | Toggle                         | Toggle or push-to-talk     |
+| Field               | Default                  | Description                  |
+| ------------------- | ------------------------ | ---------------------------- |
+| `enabled`           | false                    | AI enhancement               |
+| `backend`           | `ollama`                 | `ollama` or `openai_compat`  |
+| `model`             | `llama3.2`               | Model name                   |
+| `prompt_id`         | `fix-grammar`            | Prompt                       |
+| `ollama_url`        | `http://localhost:11434` | Ollama server                |
+| `openai_compat_url` | `http://localhost:1234`  | OpenAI-compatible server     |
+| `api_key`           | none                     | Key for that server          |
 
-### EnhancementConfig
+### `general`
 
-| Field        | Type   | Default                  | Description            |
-| ------------ | ------ | ------------------------ | ---------------------- |
-| `enabled`    | bool   | false                    | AI enhancement enabled |
-| `model`      | String | "llama3.2"               | Ollama model name      |
-| `prompt_id`  | String | "fix-grammar"            | Enhancement prompt ID  |
-| `ollama_url` | String | "http://localhost:11434" | Ollama server URL      |
+| Field                      | Default      | Description                                  |
+| -------------------------- | ------------ | -------------------------------------------- |
+| `show_in_dock`             | false        | Dock icon (macOS)                            |
+| `check_for_updates`        | true         | Check automatically                          |
+| `show_recording_indicator` | true         | Show the indicator                           |
+| `indicator_style`          | `cursor-dot` | `cursor-dot`, `fixed-float` or `pill`        |
+| `window_decorations`       | true         | Native decorations (Linux)                   |
+| `appearance`               | `dark`       | `system`, `light` or `dark`                  |
+| `last_run_version`         | none         | Version last run                             |
+| `whats_new_seen_version`   | none         | Version whose release notes were shown       |
 
-### GeneralConfig
+### Other sections
 
-| Field              | Type | Default | Description            |
-| ------------------ | ---- | ------- | ---------------------- |
-| `launch_at_login`  | bool | false   | Launch at system start |
-| `show_in_menu_bar` | bool | true    | Show menu bar icon     |
-| `show_in_dock`     | bool | false   | Show dock icon (macOS) |
-
-### RecorderConfig
-
-| Field             | Type             | Default  | Description                              |
-| ----------------- | ---------------- | -------- | ---------------------------------------- |
-| `position`        | RecorderPosition | TopRight | Window position preference               |
-| `offset_x`        | i32              | -20      | Horizontal offset from position (pixels) |
-| `offset_y`        | i32              | 20       | Vertical offset from position (pixels)   |
-| `auto_hide_delay` | u32              | 3000     | Auto-hide delay in ms (0 = no auto-hide) |
-
-### RecorderPosition Enum
-
-| Value       | Description                       |
-| ----------- | --------------------------------- |
-| Cursor      | Near cursor when recording starts |
-| TrayIcon    | Near the tray icon                |
-| TopLeft     | Top-left corner of screen         |
-| TopRight    | Top-right corner of screen        |
-| BottomLeft  | Bottom-left corner of screen      |
-| BottomRight | Bottom-right corner of screen     |
-| Centre      | Centre of the screen              |
-
-### RecordingMode Enum
-
-| Value      | Description                         |
-| ---------- | ----------------------------------- |
-| Toggle     | Press to start, press again to stop |
-| PushToTalk | Hold to record, release to stop     |
+- `recorder.position`: `cursor`, `tray-icon`, `top-left`, `top-right` (default), `bottom-left`, `bottom-right` or `centre`.
+- `integrations`: local API and MCP server.
+- `telemetry`: OTLP exporter endpoint.
+- `publish`: WebDAV publishing of the word lists.
+- `external_dictionary`: external word-list service.
 
 ## Dictionary
 
-### Location
-
-Dictionary entries are stored at `~/.thoth/dictionary.json`.
-
-### Structure
-
-```rust
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct Dictionary {
-    /// The dictionary entries
-    pub entries: Vec<DictionaryEntry>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DictionaryEntry {
-    /// The text to search for and replace
-    pub from: String,
-    /// The replacement text
-    pub to: String,
-    /// Whether the match should be case-sensitive
-    pub case_sensitive: bool,
-}
-```
-
-### Example
-
 ```json
 {
-  "entries": [
-    {
-      "from": "teh",
-      "to": "the",
-      "caseSensitive": false
-    },
-    {
-      "from": "recieve",
-      "to": "receive",
-      "caseSensitive": false
-    }
-  ]
+  "entries": [{ "from": "teh", "to": "the", "caseSensitive": false }]
 }
-```
-
-## Audio Files
-
-### Location
-
-Audio recordings are stored in `~/.thoth/Recordings/`.
-
-### Naming Convention
-
-Files are named with the pattern: `thoth_recording_YYYYMMDD_HHMMSS.wav`
-
-Example: `thoth_recording_20250214_143022.wav`
-
-### Format
-
-- Format: WAV (uncompressed)
-- Sample rate: 16000 Hz (optimised for transcription)
-- Channels: Mono
-
-## Data Lifecycle
-
-```
-1. Recording Starts  → Audio capture begins
-2. Recording Stops   → WAV file written to ~/.thoth/Recordings/
-3. Transcription     → Text extracted from audio
-4. Enhancement       → AI enhancement applied (if enabled)
-5. Dictionary        → Word replacements applied
-6. Persistence       → Record saved to SQLite database
-7. Output            → Text copied to clipboard / pasted at cursor
 ```
 
 ## Tauri Commands
 
-### Database Commands
+| Area          | Commands                                                                                                                                                                  |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| History       | `list_all_transcriptions`, `delete_transcription_by_id`, `delete_all_transcriptions_cmd`, `get_transcription_stats_cmd`, `get_insights`, `get_cruft_candidates`             |
+| Trash         | `quarantine_recordings`, `restore_recordings`, `list_trash`, `purge_trash`                                                                                                  |
+| Configuration | `get_config`, `get_default_config`, `patch_config`, `set_enhancement_api_key`                                                                                               |
+| Dictionary    | `get_dictionary_entries`, `add_dictionary_entry`, `update_dictionary_entry`, `remove_dictionary_entry`, `import_dictionary`, `export_dictionary` |
 
-| Command                         | Description                               |
-| ------------------------------- | ----------------------------------------- |
-| `save_transcription`            | Save a new transcription                  |
-| `get_transcription_by_id`       | Get a transcription by ID                 |
-| `list_all_transcriptions`       | List transcriptions with pagination       |
-| `delete_transcription_by_id`    | Delete a transcription                    |
-| `search_transcriptions_text`    | Search transcriptions by text             |
-| `count_transcriptions_filtered` | Count transcriptions with optional filter |
-
-### Configuration Commands
-
-| Command               | Description                    |
-| --------------------- | ------------------------------ |
-| `get_config`          | Get current configuration      |
-| `patch_config`        | Apply a partial update         |
-
-The tables above name the fields as `config.json` stores them (snake_case). `get_config`, `get_default_config` and `patch_config` return the same document with camelCase keys (`device_id` is `deviceId`); `patch_config` accepts either spelling. MCP `setting` and HTTP `/settings` stay snake_case.
-
-### Dictionary Commands
-
-| Command                    | Description                |
-| -------------------------- | -------------------------- |
-| `get_dictionary_entries`   | Get all dictionary entries |
-| `add_dictionary_entry`     | Add a new entry            |
-| `update_dictionary_entry`  | Update an existing entry   |
-| `remove_dictionary_entry`  | Remove an entry            |
-| `import_dictionary`        | Import entries from JSON   |
-| `export_dictionary`        | Export entries as JSON     |
-| `apply_dictionary_to_text` | Apply replacements to text |
+The tables above name fields as `config.json` stores them (snake_case). `get_config`, `get_default_config` and `patch_config` return camelCase keys (`device_id` is `deviceId`); `patch_config` accepts either. MCP `setting` and HTTP `/settings` stay snake_case.

@@ -16,6 +16,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Thoth is two windows.** History holds your dictations, Statistics and file transcription; Settings has four tabs: Recording, Speech, Words and App, with the local API, word list sync and reset under App, Advanced.
 - **A Mac menu bar.** Transcribe File, Export, Find, History and Statistics are in the menus at the top of the screen.
+- **The Trailing space switch is gone.** Pasted text always ends in one space, with the switch on or off.
+
+### Fixed
+
+- **Dictionary export writes its file.** The app lacked the permission to save it.
+- **A shortcut another app holds is named at launch**, instead of doing nothing when pressed.
+- **History search finds dates again**, by weekday or as DD/MM/YYYY.
+- **The menu bar and Settings keep up.** A downloaded or removed model updates the menu bar, deleting all data updates the model list, and turning on AI rewrite from the menu bar checks the connection.
 
 ## [2026.12.8] - 2026-12-22
 

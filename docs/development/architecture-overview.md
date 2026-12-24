@@ -2,288 +2,108 @@
 
 ## System Overview
 
-Thoth is a native macOS voice-to-text application built with Tauri 2.0, featuring a Rust backend and Svelte 5 frontend. It operates as a menu bar application with audio recording, local transcription (whisper.cpp with Metal GPU acceleration), and optional AI enhancement via Ollama.
+Thoth is a voice-to-text application built with Tauri 2, with a Rust backend and a Svelte 5 frontend, for macOS, Linux and Windows. It runs from the menu bar or tray: it records audio, transcribes it locally (FluidAudio, whisper.cpp or Sherpa-ONNX) and optionally rewrites the result with a local model.
 
 ## State Machine
 
 ![Architecture](../diagrams/architecture.svg)
 
-The application workflow is managed by `PipelineState`:
-
-- **idle**: Waiting for hotkey trigger
-- **recording**: Capturing audio via cpal
-- **transcribing**: Processing audio with whisper.cpp or Sherpa-ONNX
-- **filtering**: Applying dictionary replacements and output filtering
-- **enhancing**: Optional AI enhancement via Ollama
-- **outputting**: Copying to clipboard and/or pasting at cursor
-- **completed**: Pipeline finished successfully
-- **failed**: Pipeline failed with error
-
-## High-Level Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     Tauri Application                        │
-├─────────────────────────────────────────────────────────────┤
-│  Frontend (Svelte 5 + SvelteKit)                             │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
-│  │   Settings  │  │   History   │  │   Recording         │  │
-│  │   Window    │  │   Window    │  │   Indicator         │  │
-│  └──────┬──────┘  └──────┬──────┘  └──────────┬──────────┘  │
-│         └────────────────┴───────────────────┬┘             │
-│                          │                                   │
-│                Tauri Commands & Events                       │
-│                          │                                   │
-├──────────────────────────┼───────────────────────────────────┤
-│  Backend (Rust)          ▼                                   │
-│  ┌─────────────────────────────────────────────────────────┐ │
-│  │                    Pipeline                              │ │
-│  │  (Recording → Transcription → Filtering → Enhancement)  │ │
-│  └───────────────────────────────────────────────────────┬─┘ │
-│         ┌──────────────┬──────────────┬──────────────────┤   │
-│         ▼              ▼              ▼                  ▼   │
-│  ┌─────────────┐ ┌───────────┐ ┌─────────────┐ ┌───────────┐│
-│  │    Audio    │ │Transcription││ Enhancement │ │  Database ││
-│  │ (cpal, VAD) │ │(whisper.cpp)│ │  (Ollama)   │ │ (SQLite)  ││
-│  └─────────────┘ └───────────┘ └─────────────┘ └───────────┘│
-└─────────────────────────────────────────────────────────────┘
-```
+`PipelineState` (`pipeline.rs`) names each stage: `idle`, `recording`, `converting` (file imports), `transcribing`, `filtering`, `enhancing`, `outputting`, `completed`, `failed`.
 
 ## Rust Backend Modules
 
-The backend is organised into focused modules in `src-tauri/src/`:
+In `src-tauri/src/`:
 
-### Core Orchestration
-
-| Module        | Description                                                                 |
-| ------------- | --------------------------------------------------------------------------- |
-| `lib.rs`      | Application entry point, Tauri setup, plugin registration, command handlers |
-| `pipeline.rs` | Transcription pipeline orchestration (recording → transcription → output)   |
-| `config.rs`   | Application configuration management (persisted to disk)                    |
-
-### Audio Subsystem (`audio/`)
-
-| Module           | Description                                                |
-| ---------------- | ---------------------------------------------------------- |
-| `mod.rs`         | Audio subsystem coordination, global recorder instances    |
-| `capture.rs`     | Audio capture using cpal (cross-platform audio library)    |
-| `device.rs`      | Audio device enumeration and selection                     |
-| `format.rs`      | Audio format conversion (resampling to 16kHz mono)         |
-| `metering.rs`    | Real-time audio level metering                             |
-| `preview.rs`     | Audio preview for device testing                           |
-| `ring_buffer.rs` | Lock-free ring buffer for audio samples                    |
-| `vad.rs`         | Voice Activity Detection for auto-stop and hands-free mode |
-
-### Transcription Subsystem (`transcription/`)
-
-| Module        | Description                                                   |
-| ------------- | ------------------------------------------------------------- |
-| `mod.rs`      | Transcription service abstraction (dual backend support)      |
-| `whisper.rs`  | whisper.cpp integration with Metal GPU acceleration (primary) |
-| `parakeet.rs` | Sherpa-ONNX with Parakeet models (fallback)                   |
-| `streaming.rs` | Sherpa-ONNX online transducer (Nemotron Speech Streaming)    |
-| `live.rs`     | Live words session: capture tap, settled and draft text, shown at the cursor by the input method |
-| `manifest.rs` | Model manifest fetching and management                        |
-| `download.rs` | Model download with progress tracking                         |
-| `filter.rs`   | Output filtering (whitespace, punctuation, voice commands)    |
-| `itn.rs`      | Dictation cleanup grammar (numbers, fillers, AU spelling)     |
-
-### AI Enhancement (`enhancement/`)
-
-| Module       | Description                                    |
-| ------------ | ---------------------------------------------- |
-| `mod.rs`     | Enhancement service coordination               |
-| `ollama.rs`  | Ollama client for local LLM enhancement        |
-| `context.rs` | Context capture (clipboard, selected text)     |
-| `prompts.rs` | Built-in and custom prompt template management |
-
-### Database (`database/`)
-
-| Module             | Description                   |
-| ------------------ | ----------------------------- |
-| `mod.rs`           | SQLite connection management  |
-| `migrations.rs`    | Database schema migrations    |
-| `schema.rs`        | Table definitions             |
-| `transcription.rs` | Transcription CRUD operations |
-
-### Input Handling
-
-| Module       | Description                               |
-| ------------ | ----------------------------------------- |
-| `shortcuts/` | Global hotkey registration and management |
-| `ptt.rs`     | Push-to-talk mode handling                |
-| `handsfree/` | Hands-free VAD-based automatic recording  |
-
-### Output Handling
-
-| Module           | Description                                       |
-| ---------------- | ------------------------------------------------- |
-| `clipboard.rs`   | Clipboard operations with history and restoration |
-| `text_insert.rs` | Text insertion (typing simulation or paste)       |
-| `dictionary.rs`  | Custom vocabulary and replacement rules           |
-| `export.rs`      | Export transcriptions to JSON, CSV, or TXT        |
-
-### Platform & UI
-
-| Module                   | Description                                                          |
-| ------------------------ | -------------------------------------------------------------------- |
-| `platform/`              | Platform-specific code (macOS accessibility, microphone permissions; `input_method.rs` installs and drives the live words input method bundled from `src-tauri/input-method/`) |
-| `recording_indicator.rs` | Recording indicator window management                                |
-| `tray.rs`                | System tray setup, and the events of the tray and menu bar           |
-| `menus.rs`               | macOS menu bar; showing the History window                           |
-| `sound.rs`               | Audio feedback (recording start/stop sounds)                         |
-| `commands/`              | Miscellaneous Tauri commands                                         |
+| Module                   | Description                                                                 |
+| ------------------------ | --------------------------------------------------------------------------- |
+| `lib.rs`                 | Entry point, Tauri setup, plugins, command registration                     |
+| `pipeline.rs`            | Recording → transcription → output orchestration                            |
+| `config.rs`, `config/`   | Configuration and its webview commands                                      |
+| `audio/`                 | Capture, devices, decoding, resampling, metering, speech gate, silence trim |
+| `transcription/`         | Backends, models, live words, output filtering                              |
+| `enhancement/`           | Ollama and OpenAI-compatible clients, prompt templates                      |
+| `database/`              | SQLite: transcriptions, statistics, trash                                   |
+| `shortcuts/`             | Global shortcut registration, Wayland portal, Hyprland                      |
+| `keyboard_service.rs`    | Modifier-only shortcuts and shortcut capture                                |
+| `clipboard.rs`           | Clipboard save and restore                                                  |
+| `text_insert.rs`, `text_insert/` | Paste or typing at the cursor                                       |
+| `dictionary.rs`, `canonical.rs`  | Word replacements and canonical terms                               |
+| `publish.rs`             | Publishes the word lists to a WebDAV file                                   |
+| `external_dictionary.rs` | Takes the word lists from an external dictionary service                    |
+| `export.rs`              | Export to JSON, CSV or TXT                                                  |
+| `storage.rs`             | Storage usage and data deletion                                             |
+| `control_api/`, `mcp_server/` | Local HTTP API and MCP server                                          |
+| `platform/`              | Permissions, GPU detection, and on macOS the live words input method        |
+| `recording_indicator.rs`, `mouse_tracker.rs` | Indicator window and cursor following                   |
+| `tray.rs`, `menus.rs`    | Tray and macOS menu bar                                                     |
+| `sound.rs`               | Recording cues                                                              |
+| `commands/`              | Miscellaneous Tauri commands                                                |
+| `changelog.rs`           | Release notes shown after an update                                         |
+| `telemetry_metrics.rs`   | Process metric samples                                                      |
+| `app_handle.rs`, `error.rs` | Shared app handle and command error type                                 |
 
 ## Frontend Structure
 
-The frontend is built with Svelte 5 and SvelteKit in `src/`:
+In `src/`:
 
-### Windows (`lib/windows/`)
-
-| Component         | Description                                         |
-| ----------------- | --------------------------------------------------- |
-| `Settings.svelte` | Settings window: Recording, Speech, Words and App   |
-| `History.svelte`  | History window: the History and Statistics views    |
-| `settings/`       | The four Settings tabs                              |
-
-### Components (`lib/components/`)
-
-| Component                      | Description                                |
-| ------------------------------ | ------------------------------------------ |
-| `AIEnhancementSettings.svelte` | Ollama model and prompt configuration      |
-| `AudioDeviceSelector.svelte`   | Input device selection dropdown            |
-| `AudioPlayer.svelte`           | WAV audio playback with waveform display   |
-| `DateRangePicker.svelte`       | Date range selection for history filtering |
-| `DictionaryEditor.svelte`      | Custom vocabulary and replacement editor   |
-| `ExportDialog.svelte`          | Export format selection dialogue           |
-| `FilterSettings.svelte`        | Output filter configuration                |
-| `HistoryItem.svelte`           | Individual transcription display           |
-| `HistoryList.svelte`           | Transcription list with virtual scrolling  |
-| `ModelManager.svelte`          | Model download and selection               |
-| `ShortcutInput.svelte`         | Hotkey capture input                       |
-
-### Stores (`lib/stores/`)
-
-Svelte 5 runes-based state management:
-
-| Store                  | Description                           |
-| ---------------------- | ------------------------------------- |
-| `pipeline.svelte.ts`   | Pipeline state and transcription flow |
-| `config.svelte.ts`     | Application configuration             |
-| `settings.svelte.ts`   | UI settings and preferences           |
-| `shortcuts.svelte.ts`  | Global hotkey configuration           |
-| `history.svelte.ts`    | Transcription history state           |
-| `dictionary.svelte.ts` | Dictionary entries state              |
-| `clipboard.svelte.ts`  | Clipboard operations and history      |
-| `sound.svelte.ts`      | Sound feedback settings               |
-
-### Routes (`routes/`)
-
-SvelteKit routing with special windows:
-
-- `/` - History window
-- `/settings` - Settings window
-- `/(indicator)/` - Recording indicator overlay window
+- **Windows** (`lib/windows/`): `History.svelte` (History and Statistics views) and `Settings.svelte`, whose four tabs (Recording, Speech, Words, App) are in `settings/`.
+- **Components** (`lib/components/`): the panes, dialogues and editors those windows compose.
+- **Stores** (`lib/stores/`): runes-based state, such as `pipeline.svelte.ts`, `config.svelte.ts` and `history.svelte.ts`.
+- **Routes** (`routes/`): `/` (History), `/settings`, and `/recording-indicator` (overlay, in the `(indicator)` group).
 
 ## Communication
 
-### Tauri Commands
-
-Frontend invokes Rust functions via `@tauri-apps/api/core`:
+The frontend calls Rust commands with `invoke` and listens for events the backend emits through `tauri::Emitter`:
 
 ```typescript
-import { invoke } from '@tauri-apps/api/core';
+const state = await invoke<PipelineState>('get_pipeline_state');
+const result = await invoke<PipelineResult>('pipeline_transcribe_file', { filePath });
 
-// Start recording
-const audioPath = await invoke<string>('start_recording');
-
-// Transcribe audio
-const text = await invoke<string>('transcribe_file', { audioPath });
-```
-
-### Tauri Events
-
-Backend emits events to frontend via `tauri::Emitter`:
-
-```rust
-// Rust: emit event
-app_handle.emit("pipeline-state", &state)?;
-app_handle.emit("vad-event", &vad_event)?;
-
-// TypeScript: listen for events
-import { listen } from '@tauri-apps/api/event';
-await listen<PipelineState>('pipeline-state', (event) => {
-    state = event.payload;
-});
+await listen<PipelineState>('recording-state', (event) => { /* ... */ });
 ```
 
 ## Data Flow
 
 ```
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│   Hotkey    │───▶│  Recording  │───▶│    WAV      │
-│   Trigger   │    │   (cpal)    │    │    File     │
-└─────────────┘    └─────────────┘    └──────┬──────┘
-                                             │
-                                             ▼
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│  Output     │◀───│  Filtering  │◀───│Transcription│
-│  (paste)    │    │ (dictionary)│    │ (whisper)   │
-└─────────────┘    └─────────────┘    └─────────────┘
-       │
-       ▼
-┌─────────────┐    ┌─────────────┐
-│  Database   │◀───│ Enhancement │ (optional)
-│  (SQLite)   │    │  (Ollama)   │
-└─────────────┘    └─────────────┘
+Hotkey → Recording → WAV file → Transcription → Filtering
+       → Enhancement (optional) → Output at cursor → History
 ```
 
-1. **Trigger**: Global hotkey activates recording
-2. **Recording**: cpal captures audio to 16kHz mono WAV file
-3. **Transcription**: whisper.cpp (Metal GPU) or Sherpa-ONNX converts speech to text
-4. **Filtering**: Dictionary replacements applied, dictation cleanup grammar run
-5. **Enhancement**: Optional AI enhancement via local Ollama
-6. **Output**: Text copied to clipboard and/or pasted at cursor
-7. **History**: Transcription saved to SQLite database
+See [audio-pipeline.md](audio-pipeline.md) for each stage.
 
 ## Data Storage
 
-**Design Decision**: All user data lives in `~/.thoth` to keep the app's footprint contained in one place. This makes it easy to find, backup, and remove.
-
-| Data Type        | Location               | Notes                             |
-| ---------------- | ---------------------- | --------------------------------- |
-| Database         | `~/.thoth/thoth.db`    | SQLite (transcriptions, settings) |
-| Audio Recordings | `~/.thoth/Recordings/` | WAV files                         |
-| Whisper Models   | `~/.thoth/Models/`     | GGML model files                  |
-| Configuration    | `~/.thoth/config.json` | App settings                      |
-| Custom Prompts   | `~/.thoth/prompts/`    | User prompt templates             |
+User data lives in `~/.thoth` (`THOTH_DATA_DIR` overrides it); [data-model.md](data-model.md) lists the files. FluidAudio's model cache is outside it.
 
 ### Uninstall
 
-To completely remove Thoth:
-
-1. Manually: `rm -rf ~/.thoth` then drag app to Trash
-2. This removes all data, models, and configuration
+Delete `~/.thoth` and the application.
 
 ## Threading Model
 
-| Component      | Thread/Queue      | Notes                             |
-| -------------- | ----------------- | --------------------------------- |
-| Svelte UI      | Main Thread       | All UI updates                    |
-| Tauri Commands | Tokio Runtime     | Async command handlers            |
-| Audio Capture  | Dedicated Thread  | Real-time audio callback via cpal |
-| Transcription  | Background Thread | whisper.cpp processing            |
-| AI Enhancement | Async Task        | HTTP requests to Ollama           |
+| Work              | Where it runs                                  |
+| ----------------- | ---------------------------------------------- |
+| Svelte UI         | Webview main thread                            |
+| Async commands    | Tokio runtime                                  |
+| Audio callback    | cpal's real-time thread                        |
+| WAV writing       | A writer thread per recording                  |
+| Transcription     | Tokio blocking thread                          |
+| Live words        | `live-dictation` thread                        |
+| Cursor tracking   | `mouse-tracker` thread                         |
+| AI enhancement    | Async task (HTTP)                              |
 
 ## External Dependencies
 
-| Dependency  | Purpose               | Integration                 |
-| ----------- | --------------------- | --------------------------- |
-| tauri       | Desktop app framework | Core framework              |
-| cpal        | Cross-platform audio  | Audio capture               |
-| whisper-rs  | whisper.cpp bindings  | Transcription (Metal GPU)   |
-| sherpa-onnx | ONNX runtime          | Transcription (fallback)    |
-| rusqlite    | SQLite bindings       | Database                    |
-| reqwest     | HTTP client           | Ollama API, model downloads |
-| serde       | Serialisation         | Config, IPC                 |
-| tracing     | Logging               | Structured logging          |
+| Dependency    | Purpose                                  |
+| ------------- | ---------------------------------------- |
+| tauri         | Desktop app framework                    |
+| cpal          | Audio capture                            |
+| rubato, hound | Resampling and WAV files                 |
+| webrtc-vad    | Speech detection                         |
+| whisper-rs    | whisper.cpp bindings                     |
+| sherpa-onnx   | Parakeet and streaming models            |
+| fluidaudio-rs | Apple Neural Engine transcription        |
+| rusqlite      | SQLite                                   |
+| reqwest       | Enhancement APIs and model downloads     |
+| serde         | Configuration and IPC                    |
+| tracing       | Logging                                  |

@@ -20,11 +20,8 @@ No face is bundled, so the app needs no network: every stack falls back to a sys
 
 ## Shared baseline
 
-The household design language and binding constants live in two places:
-
-- `docs/master/reference/guide-shared-design-language.md` -- canonical source for colour space (OKLCH), radius (`--ds-radius-lg: 0.625rem`), typography (Fraunces display, Hanken Grotesk body, JetBrains Mono code), status vocabulary (success / warning / error / info / neutral), spacing, and namespace (`--ds-*`).
-- `@poodle64/design-tokens` (public npm) -- the compiled CSS custom-property package that projects consume. Provides the `--ds-*` token set and the wiring snippet for `app.css`.
-- `@poodle64/ui` (public npm) -- the shared shadcn-svelte component layer. Provides the shadcn semantic surface registration (`--card`, `--popover`, `--muted`, …) plus the composed page-chrome components.
+- `@poodle64/design-tokens` (public npm) provides the `--ds-*` token set.
+- `@poodle64/ui` (public npm) provides the shadcn-svelte components, the shadcn semantic surface registration and the page-chrome components.
 
 ## Component adoption
 
@@ -37,4 +34,4 @@ Two gates, both on checked-in baselines, so they fail only on new findings:
 - `pnpm lint:drift` — hand-rolling what `@poodle64/ui` already ships.
 - `pnpm lint:design` — craft defects no other gate can see.
 
-They run in pre-commit and in CI's Frontend job, alongside `pnpm check`, `pnpm lint:css` and the production build.
+They run in pre-commit, alongside `pnpm check` and `pnpm lint:css`.

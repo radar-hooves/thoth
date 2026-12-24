@@ -68,7 +68,7 @@ A packaged `.deb` declares these; if you run a raw binary, install them yourself
 
 ## NixOS and home-manager (Nix flake)
 
-The flake exposes NixOS and home-manager modules (issue #117) so Thoth can be installed declaratively. The packaged binary is already wrapped with its runtime dependencies (wl-clipboard, wtype, the CUDA/Vulkan libraries and GTK resources), so no extra udev rules or system packages are needed.
+The flake exposes NixOS and home-manager modules so Thoth can be installed declaratively. The packaged binary is already wrapped with its runtime dependencies (wl-clipboard, wtype, the CUDA/Vulkan libraries and GTK resources), so no extra udev rules or system packages are needed.
 
 ### NixOS
 
@@ -141,7 +141,7 @@ Thoth's behaviour differs between X11 and Wayland because Wayland restricts what
 
 - **Global shortcuts**: on Wayland these go through the XDG Desktop Portal, which KDE, wlroots-based compositors, and GNOME 48+ implement. On a compositor without it, Thoth tells you (a toast) and you use a function-key shortcut or an X11 session.
 - **Recording indicator**: on Wayland the indicator cannot follow the cursor (no global cursor position) and uses a fixed on-screen position.
-- **Modifier-only shortcuts** (e.g. double-tap Right Shift): unavailable on Wayland; use a function-key shortcut instead.
+- **Modifier-only shortcuts** (e.g. a bare Right Shift): unavailable on Wayland; use a function-key shortcut instead.
 
 ### Known risk to verify on Wayland
 
@@ -154,7 +154,3 @@ not from the launcher, that is this issue; report it (the fix is to hold the por
 proxy and session in process-lifetime state rather than a single task, and re-subscribe
 on signal-stream end). Note also that changing a shortcut in Settings does not currently
 re-bind the portal live — restart the app after changing a shortcut on Wayland.
-
-## Continuous integration
-
-`.github/workflows/ci.yaml` compiles, lints (`cargo fmt --check`, `cargo clippy -D warnings`), and tests on both macOS and Linux on every pull request, building Linux with `--no-default-features --features vulkan` so the Linux-only code (the Wayland portal, X11 mouse tracking, the Vulkan backend) is compile-checked even though the primary dev machine is macOS. It also validates the `.desktop` entry and type-checks the frontend.

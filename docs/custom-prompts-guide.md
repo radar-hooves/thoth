@@ -15,7 +15,7 @@ Then open **Settings > Speech** in Thoth, turn on **Rewrite with local AI**, and
 
 ## Quick start
 
-A custom prompt is a template that tells the AI how to transform your transcribed text. The template must include `{text}` as a placeholder for your transcription.
+A custom prompt is a template that tells the AI how to transform your transcribed text. The template must include `{text}` as a placeholder for your transcription; one without it cannot be saved.
 
 **Basic template structure:**
 
@@ -53,7 +53,7 @@ Prevent the AI from over-elaborating by specifying length, style, and content bo
 
 **Essential constraints to include:**
 
-- **Length:** "Keep the same approximate length" or "Limit to 2-3 sentences"
+- **Length:** "Keep the same approximate length"
 - **Scope:** "Do not add extra content or explanations"
 - **Tone:** "Maintain professional/casual/technical tone"
 - **Format:** "Output as bullet points" or "Write as single paragraph"
@@ -104,37 +104,7 @@ For prompts that should maintain similar length (grammar fixes, tone changes, tr
 - "Translate the following text to Spanish..."
 - "Rewrite the following text in technical language..."
 
-### Length-reducing transformations
-
-For prompts that should condense text (summaries, key points):
-
-```text
-[Action verb] the following text to [goal]. Limit to [specific constraint]. Keep only the most important [elements]. Only output the [result]:
-
-{text}
-```
-
-**Examples:**
-
-- "Summarise the following text concisely in 1-2 sentences..."
-- "Extract the 3-5 key action items from the following text..."
-- "Reduce the following text to its main conclusion..."
-
-### Length-expanding transformations
-
-For prompts that should add detail (expansions, elaborations):
-
-```text
-[Action verb] the following text with [specific amount] more [element]. Keep the same [aspects]. Only output the expanded text:
-
-{text}
-```
-
-**Examples:**
-
-- "Expand the following text with 2-3x more detail and explanation..."
-- "Elaborate on the following text with specific examples..."
-- "Add technical context and background to the following text..."
+A rewrite from a custom prompt that comes out under half or over two and a half times the input length is discarded, and the original text is pasted (inputs under 50 characters are not checked). Dictations over 6,000 characters are not enhanced. For summaries or expansions, use the built-in **Summarise** or **Expand** prompts, which have their own limits.
 
 ### Format transformations
 
@@ -151,78 +121,6 @@ Transform the following text into [format]. [Structure requirements]. [Content r
 - "Transform the following text into bullet points. Use concise phrases. Group related items..."
 - "Convert the following text into a formal meeting agenda with time allocations..."
 - "Rewrite the following text as a code comment with proper formatting..."
-
-## Common pitfalls
-
-### Over-elaboration
-
-**Problem:** AI adds unwanted content
-
-```text
-Improve this text:
-
-{text}
-```
-
-**Solution:** Add explicit constraints
-
-```text
-Fix grammar and improve clarity in the following text. Keep the same meaning and approximate length. Do not add extra content or explanations. Only output the corrected text:
-
-{text}
-```
-
-### Unwanted preambles
-
-**Problem:** AI adds "Here is the rewritten text:" before output
-
-```text
-Rewrite this professionally.
-
-{text}
-```
-
-**Solution:** Add explicit output directive
-
-```text
-Rewrite this professionally. Keep the same meaning. Only output the rewritten text:
-
-{text}
-```
-
-### Inconsistent results
-
-**Problem:** AI interprets vague instructions differently each time
-
-```text
-Make this sound better:
-
-{text}
-```
-
-**Solution:** Define specific transformation goals
-
-```text
-Rewrite the following text to be more confident and assertive. Use active voice and strong verbs. Keep the same meaning and approximate length. Only output the rewritten text:
-
-{text}
-```
-
-### Missing placeholder
-
-**Problem:** Prompt doesn't include `{text}`
-
-```text
-Fix any grammar mistakes in the transcription.
-```
-
-**Solution:** Always include `{text}` placeholder
-
-```text
-Fix any grammar mistakes in the following text. Only output the corrected text:
-
-{text}
-```
 
 ## Testing your prompts
 
@@ -277,14 +175,6 @@ Transform the following explanation into properly formatted code comments. Use c
 {text}
 ```
 
-### Action item extractor
-
-```text
-Extract concrete action items from the following text. Format as bullet points with clear verb-noun structure. Include only actionable tasks. Only output the action items:
-
-{text}
-```
-
 ## Model considerations
 
 Different models respond differently to prompts:
@@ -317,27 +207,3 @@ Different models respond differently to prompts:
 | Output is too creative   | Add "Stay close to the original meaning"                              |
 | Output is too literal    | Remove overly strict constraints                                      |
 | Inconsistent results     | Add more specific task definition and constraints                     |
-
-## Template checklist
-
-Before saving a custom prompt, verify:
-
-- [ ] Contains `{text}` placeholder
-- [ ] Has clear task definition
-- [ ] Specifies desired output length/scope
-- [ ] Includes content constraints ("do not add...")
-- [ ] Ends with output directive ("only output...")
-- [ ] Tested with sample input
-- [ ] Produces consistent results
-
-## Getting help
-
-If your custom prompt isn't working as expected:
-
-1. Start with a built-in prompt as a template
-2. Add one constraint at a time
-3. Test after each change
-4. Compare with similar built-in prompts
-5. Try simplifying the instruction
-
-The built-in prompts in Thoth follow these best practices and can serve as templates for your custom prompts.
