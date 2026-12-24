@@ -304,7 +304,7 @@ The tables above name the fields as `config.json` stores them (snake_case). `get
 | `get_dictionary_entries`   | Get all dictionary entries |
 | `add_dictionary_entry`     | Add a new entry            |
 | `update_dictionary_entry`  | Update an existing entry   |
-| `remove_dictionary_entry`  | Remove an entry by index   |
+| `remove_dictionary_entry`  | Remove an entry            |
 | `import_dictionary`        | Import entries from JSON   |
 | `export_dictionary`        | Export entries as JSON     |
 | `apply_dictionary_to_text` | Apply replacements to text |

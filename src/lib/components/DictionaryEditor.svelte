@@ -24,13 +24,17 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
 
-  // Index of the entry currently being edited (null = add mode)
-  let editingIndex = $state<number | null>(null);
+  // The entry being edited, as it read when editing began (null = add mode)
+  let editing = $state.raw<DictionaryEntry | null>(null);
 
   // Entry captured at delete-click time, held until the AlertDialog confirms
-  let pendingDelete = $state<{ index: number; entry: DictionaryEntry } | null>(null);
+  let pendingDelete = $state.raw<DictionaryEntry | null>(null);
 
-  // Column sorting (display-only; original store index is preserved for edit/delete)
+  function sameEntry(a: DictionaryEntry | null, b: DictionaryEntry): boolean {
+    return a?.from === b.from && a.to === b.to && a.caseSensitive === b.caseSensitive;
+  }
+
+  // Column sorting (display-only)
   type SortKey = 'from' | 'to' | 'caseSensitive';
   let sortKey = $state<SortKey | null>(null);
   let sortDir = $state<'asc' | 'desc'>('asc');
@@ -44,17 +48,16 @@
     }
   }
 
-  // Entries paired with their original store index, sorted for display.
   let sortedEntries = $derived.by(() => {
-    const rows = dictionaryStore.entries.map((entry, index) => ({ entry, index }));
+    const rows = [...dictionaryStore.entries];
     const key = sortKey;
     if (key === null) return rows;
     const dir = sortDir === 'asc' ? 1 : -1;
     return rows.sort((a, b) => {
       if (key === 'caseSensitive') {
-        return (Number(a.entry.caseSensitive) - Number(b.entry.caseSensitive)) * dir;
+        return (Number(a.caseSensitive) - Number(b.caseSensitive)) * dir;
       }
-      return a.entry[key].localeCompare(b.entry[key]) * dir;
+      return a[key].localeCompare(b[key]) * dir;
     });
   });
 
@@ -74,8 +77,8 @@
         caseSensitive: f.data.caseSensitive as boolean,
       };
       try {
-        if (editingIndex !== null) {
-          await dictionaryStore.update(editingIndex, entry);
+        if (editing) {
+          await dictionaryStore.update(editing, entry);
           toast.success('Entry updated successfully');
         } else {
           await dictionaryStore.add(entry);
@@ -91,30 +94,26 @@
   const { form: formData, enhance, reset } = form;
 
   function resetForm(): void {
-    editingIndex = null;
+    editing = null;
     reset({ data: { from: '', to: '', caseSensitive: false } });
   }
 
-  function startEdit(index: number): void {
-    const entry = dictionaryStore.entries[index];
-    if (!entry) return;
-    editingIndex = index;
-    reset({ data: { from: entry.from, to: entry.to, caseSensitive: entry.caseSensitive } });
+  function startEdit(entry: DictionaryEntry): void {
+    editing = { ...entry };
+    reset({ data: { ...editing } });
   }
 
-  function requestDelete(index: number): void {
-    const entry = dictionaryStore.entries[index];
-    if (!entry) return;
-    pendingDelete = { index, entry };
+  function requestDelete(entry: DictionaryEntry): void {
+    pendingDelete = { ...entry };
   }
 
   async function confirmDelete(): Promise<void> {
     if (!pendingDelete) return;
-    const { index, entry } = pendingDelete;
+    const entry = pendingDelete;
     pendingDelete = null;
     try {
-      await dictionaryStore.remove(index);
-      if (editingIndex === index) {
+      await dictionaryStore.remove(entry);
+      if (sameEntry(editing, entry)) {
         resetForm();
       }
       toast.success(`Removed "${entry.from}"`);
@@ -234,11 +233,11 @@
       </Form.ElementField>
 
       <div class="flex gap-2">
-        {#if editingIndex !== null}
+        {#if editing}
           <Button type="button" variant="secondary" size="sm" onclick={resetForm}>Cancel</Button>
         {/if}
         <Button type="submit" size="sm">
-          {editingIndex !== null ? 'Update' : 'Add'} Entry
+          {editing ? 'Update' : 'Add'} Entry
         </Button>
       </div>
     </div>
@@ -309,8 +308,8 @@
             </Table.Row>
           </Table.Header>
           <Table.Body>
-            {#each sortedEntries as { entry, index } (index)}
-              <Table.Row data-state={editingIndex === index ? 'selected' : undefined}>
+            {#each sortedEntries as entry, position (position)}
+              <Table.Row data-state={sameEntry(editing, entry) ? 'selected' : undefined}>
                 <Table.Cell class="font-medium">{entry.from}</Table.Cell>
                 <Table.Cell class="text-primary">{entry.to}</Table.Cell>
                 <Table.Cell>
@@ -326,7 +325,7 @@
                       variant="ghost"
                       size="icon"
                       class="size-7"
-                      onclick={() => startEdit(index)}
+                      onclick={() => startEdit(entry)}
                       title="Edit entry"
                     >
                       <Pencil class="size-3.5" />
@@ -335,7 +334,7 @@
                       variant="ghost"
                       size="icon"
                       class="text-destructive hover:text-destructive size-7"
-                      onclick={() => requestDelete(index)}
+                      onclick={() => requestDelete(entry)}
                       title="Delete entry"
                     >
                       <Trash2 class="size-3.5" />
@@ -366,7 +365,7 @@
     </AlertDialog.Header>
     {#if pendingDelete}
       <p class="rounded-md bg-muted px-3 py-2 text-sm italic text-muted-foreground">
-        "{pendingDelete.entry.from}" &rarr; "{pendingDelete.entry.to}"
+        "{pendingDelete.from}" &rarr; "{pendingDelete.to}"
       </p>
     {/if}
     <AlertDialog.Footer>

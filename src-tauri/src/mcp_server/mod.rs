@@ -267,7 +267,7 @@ impl ThothMcp {
                             to,
                             case_sensitive: p.case_sensitive.unwrap_or(false),
                         };
-                        crate::dictionary::update_dictionary_entry(index, entry)
+                        crate::dictionary::update_dictionary_entry_at(index, entry)
                             .map_err(|e| core_err(e.to_string()))?;
                         index
                     }
@@ -291,7 +291,7 @@ impl ThothMcp {
             "delete" => {
                 let index = match p.index {
                     Some(index) => {
-                        crate::dictionary::remove_dictionary_entry(index)
+                        crate::dictionary::remove_dictionary_entry_at(index)
                             .map_err(|e| core_err(e.to_string()))?;
                         index
                     }

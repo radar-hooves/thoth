@@ -379,14 +379,14 @@ async fn handle_update_dictionary(
         to: payload.to,
         case_sensitive: payload.case_sensitive,
     };
-    crate::dictionary::update_dictionary_entry(index, entry)?;
+    crate::dictionary::update_dictionary_entry_at(index, entry)?;
     Ok(StatusCode::OK)
 }
 
 async fn handle_delete_dictionary(Path(index): Path<usize>) -> Result<impl IntoResponse, AppError> {
     refuse_when_external("delete")?;
     check_dictionary_index(index)?;
-    crate::dictionary::remove_dictionary_entry(index)?;
+    crate::dictionary::remove_dictionary_entry_at(index)?;
     Ok(StatusCode::OK)
 }
 

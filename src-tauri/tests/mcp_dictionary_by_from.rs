@@ -26,7 +26,8 @@
 
 use tempfile::TempDir;
 use thoth_lib::dictionary::{
-    get_dictionary_entries, remove_dictionary_entry_by_from, update_dictionary_entry_by_from,
+    DictionaryEntry, get_dictionary_entries, remove_dictionary_entry,
+    remove_dictionary_entry_by_from, update_dictionary_entry, update_dictionary_entry_by_from,
 };
 
 fn from_values() -> Vec<String> {
@@ -165,4 +166,32 @@ fn by_from_hits_only_the_named_entry_and_refuses_when_ambiguous() {
         !get_dictionary_entries().expect("read dictionary")[3].case_sensitive,
         "an explicit caseSensitive was ignored"
     );
+
+    // ---- the editor's commands act on the entry it saw, or on nothing -------
+    let entries = || get_dictionary_entries().expect("read dictionary");
+    let before = entries();
+    let seen = before[3].clone();
+    for stale in [
+        DictionaryEntry {
+            to: "Elsewhere".into(),
+            ..seen.clone()
+        },
+        DictionaryEntry {
+            case_sensitive: !seen.case_sensitive,
+            ..seen.clone()
+        },
+    ] {
+        let err = remove_dictionary_entry(stale.clone()).expect_err("stale delete");
+        assert!(err.to_string().contains("changed or gone"), "{err}");
+        update_dictionary_entry(stale, seen.clone()).expect_err("stale update");
+        assert_eq!(entries(), before);
+    }
+    let edited = DictionaryEntry {
+        to: "Seen".into(),
+        ..seen.clone()
+    };
+    update_dictionary_entry(seen, edited.clone()).expect("update as seen");
+    assert_eq!(entries()[3], edited);
+    remove_dictionary_entry(edited).expect("remove as seen");
+    assert_eq!(entries(), before[..3]);
 }

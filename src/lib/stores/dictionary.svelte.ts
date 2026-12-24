@@ -59,27 +59,25 @@ function createDictionaryStore() {
     }
   }
 
-  /** Update an existing dictionary entry */
-  async function update(index: number, entry: DictionaryEntry): Promise<void> {
-    state.error = null;
-    try {
-      await invoke('update_dictionary_entry', { index, entry });
-      await load();
-    } catch (e) {
-      state.error = e instanceof Error ? e.message : String(e);
-      throw new Error(state.error);
-    }
+  /** Change the entry that reads as `seen`; a refusal also reloads the list */
+  function update(seen: DictionaryEntry, entry: DictionaryEntry): Promise<void> {
+    return change('update_dictionary_entry', { seen, entry });
   }
 
-  /** Remove a dictionary entry */
-  async function remove(index: number): Promise<void> {
+  /** Remove the entry that reads as `seen`; a refusal also reloads the list */
+  function remove(seen: DictionaryEntry): Promise<void> {
+    return change('remove_dictionary_entry', { seen });
+  }
+
+  async function change(command: string, args: Record<string, unknown>): Promise<void> {
     state.error = null;
     try {
-      await invoke('remove_dictionary_entry', { index });
+      await invoke(command, args);
       await load();
     } catch (e) {
-      state.error = e instanceof Error ? e.message : String(e);
-      throw new Error(state.error);
+      const message = e instanceof Error ? e.message : String(e);
+      await load();
+      throw new Error(message);
     }
   }
 

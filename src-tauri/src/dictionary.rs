@@ -127,17 +127,45 @@ pub fn add_dictionary_entry(entry: DictionaryEntry) -> Result<(), Error> {
     Ok(())
 }
 
-/// Update an existing dictionary entry
+const ENTRY_CHANGED: &str = "That entry has changed or gone since you opened the list. \
+     The list is now up to date, so try again.";
+
+/// Where the entry the caller saw is now. A position would miss once the list
+/// has been replaced underneath an open editor.
+fn find_seen(entries: &[DictionaryEntry], seen: &DictionaryEntry) -> Result<usize, Error> {
+    entries
+        .iter()
+        .position(|e| e == seen)
+        .ok_or_else(|| ENTRY_CHANGED.to_string().into())
+}
+
+/// Update the entry that reads exactly as `seen`
 #[tauri::command]
-pub fn update_dictionary_entry(index: usize, entry: DictionaryEntry) -> Result<(), Error> {
+pub fn update_dictionary_entry(seen: DictionaryEntry, entry: DictionaryEntry) -> Result<(), Error> {
+    let mut held = get_dictionary().write();
+    held.check()?;
+    let index = find_seen(&held.list.entries, &seen)?;
+    update_entry_locked(&mut held.list, index, entry)
+}
+
+/// Remove the entry that reads exactly as `seen`
+#[tauri::command]
+pub fn remove_dictionary_entry(seen: DictionaryEntry) -> Result<(), Error> {
+    let mut held = get_dictionary().write();
+    held.check()?;
+    let index = find_seen(&held.list.entries, &seen)?;
+    remove_entry_locked(&mut held.list, index)
+}
+
+/// Update an existing dictionary entry by index
+pub fn update_dictionary_entry_at(index: usize, entry: DictionaryEntry) -> Result<(), Error> {
     let mut held = get_dictionary().write();
     held.check()?;
     update_entry_locked(&mut held.list, index, entry)
 }
 
 /// Remove a dictionary entry by index
-#[tauri::command]
-pub fn remove_dictionary_entry(index: usize) -> Result<(), Error> {
+pub fn remove_dictionary_entry_at(index: usize) -> Result<(), Error> {
     let mut held = get_dictionary().write();
     held.check()?;
     remove_entry_locked(&mut held.list, index)
@@ -177,7 +205,7 @@ pub fn update_dictionary_entry_by_from(
 /// Remove the single entry whose `from` text is `from_key`, returning the index
 /// it was removed from.
 ///
-/// The safe counterpart to [`remove_dictionary_entry`]: an index the caller
+/// The safe counterpart to [`remove_dictionary_entry_at`]: an index the caller
 /// miscounted deletes a different, working entry silently, whereas a `from` that
 /// does not resolve to exactly one entry is refused. Resolution happens under the
 /// same write lock as the removal, so no concurrent edit can shift the index in
