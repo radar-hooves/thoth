@@ -89,7 +89,7 @@ jobs:
 
       # Decides whether tier 2 runs. Deliberately scoped to files that change
       # how the package is BUILT (packaging inputs, lockfiles, manifests) —
-      # not to src-tauri/**, whose compilation is already gated by ci.yaml's
+      # not to src-tauri/**, whose compilation is already gated by change.yaml's
       # Rust job. Including application source here would make the expensive
       # build run on nearly every PR and defeat the tiering.
       - name: Detect packaging changes
@@ -227,7 +227,7 @@ jobs:
 
     # Generous, because a cold build compiles the Rust tree and whisper.cpp
     # from scratch — but still a ceiling, so a stalled fetch cannot sit for
-    # GitHub's default six hours (see the note in ci.yaml).
+    # GitHub's default six hours.
     timeout-minutes: 120
 
     steps:

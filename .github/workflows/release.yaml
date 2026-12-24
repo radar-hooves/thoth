@@ -51,7 +51,7 @@ jobs:
       matrix:
         include:
           # macOS ARM64 (all backends: Whisper Metal + Parakeet + FluidAudio Neural Engine)
-          # on huginn, whose runner declares APPLE_SIGNING_IDENTITY: the one
+          # on the Mac runner, which declares APPLE_SIGNING_IDENTITY: the one
           # certificate source (scripts/cargo-codesign.sh). Swift 6.0+ comes
           # from its Xcode (FluidAudio dependency).
           - platform: huginn
@@ -82,8 +82,7 @@ jobs:
     # macOS builds on the one machine holding the signing certificate (the `macos` label).
     runs-on: ${{ matrix.runner || (matrix.platform == 'huginn' && fromJSON('["self-hosted", "macos"]') || matrix.platform) }}
 
-    # Hard ceiling on the whole job — see the same note in ci.yaml. A release
-    # bundles as well as compiles, so this is more generous than CI's 60.
+    # Hard ceiling, so a stalled step cannot sit for GitHub's default six hours.
     timeout-minutes: 120
 
     steps:
@@ -145,10 +144,9 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      # Shared with ci.yaml — see scripts/install-linux-ci-deps.sh for why the
-      # Vulkan SDK is needed and why every network call there is bounded and
-      # retried. This ceiling is only a backstop for a stall the script does
-      # not anticipate.
+      # See scripts/install-linux-ci-deps.sh for why the Vulkan SDK is needed and
+      # why every network call there is bounded and retried. This ceiling is only
+      # a backstop for a stall the script does not anticipate.
       - name: Install Linux CI dependencies
         if: matrix.platform == 'ubuntu-22.04'
         timeout-minutes: 30
@@ -202,7 +200,7 @@ jobs:
           CXXFLAGS: ${{ matrix.platform == 'huginn' && '-march=armv8-a' || '' }}
           RUSTFLAGS: ${{ matrix.rustflags }}
         with:
-          # huginn: build with its Xcode toolchain, then verify the signed bundles
+          # macOS: build with the Mac's Xcode toolchain, then verify the signed bundles
           # before this action packages or uploads anything.
           tauriScript: ${{ matrix.platform == 'windows' && 'nix develop .#windows --command bash scripts/tauri-release.sh' || 'bash scripts/tauri-release.sh' }}
           tagName: v__VERSION__

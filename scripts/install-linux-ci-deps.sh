@@ -5,8 +5,7 @@ set -euo pipefail
 # SDK plus the GUI/audio development libraries Tauri needs.
 #
 # This is the single definition of that setup (see the "Single source of truth"
-# rule in .claude/CLAUDE.md). Both .github/workflows/ci.yaml and
-# .github/workflows/release.yaml call it.
+# rule in .claude/CLAUDE.md); .github/workflows/release.yaml calls it.
 #
 # Why the Vulkan SDK and not Ubuntu's own packages: whisper.cpp's GGML Vulkan
 # backend compiles its compute shaders at build time, so its CMake does
@@ -66,9 +65,6 @@ PACKAGES=(
     librsvg2-dev
     patchelf
     libasound2-dev
-    # Provides desktop-file-validate, used by ci.yaml's desktop entry check.
-    # This was previously missing from release.yaml's copy of the list.
-    desktop-file-utils
 )
 
 # Run an apt operation under a wall-clock bound, retrying on failure.
