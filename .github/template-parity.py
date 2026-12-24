@@ -62,6 +62,7 @@ TEST_SUBJECTS = {
     "backend/tests/test_admin_api.py": ("backend/src/{package}/entitlements.py",),
     "backend/tests/test_mcp_stateless.py": ("backend/src/{package}/mcp/http_auth.py",),
     "frontend/src/dev-identity.test.ts": ("frontend/dev-identity.ts",),
+    "frontend/src/database-guard.test.ts": ("frontend/database-guard.ts",),
     "frontend/src/lib/api/client.test.ts": ("frontend/src/lib/api/client.ts",),
     "frontend/src/lib/api/error.test.ts": ("frontend/src/lib/api/error.ts",),
     "frontend/src/lib/auth.svelte.test.ts": ("frontend/src/lib/auth.svelte.ts",),
