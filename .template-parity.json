@@ -27,7 +27,7 @@
     ".github/workflows/change.yaml": "-CMoSkOlVXf_WvwSbPZnEtRIN0s1OX-H3hfEvYNWcYg",
     ".gitignore": "GnNzyfoCUchSLU8msa_jEQluB8Gus3b4SVAPOgD2J3I",
     ".npmrc": "k9e2HZ0XWP3YIoh5b__wy_faVLN1JdewD_jVrff8oT4",
-    ".pre-commit-config.yaml": "3x5AzCX4_ESeOJa6flTnrS3SxoW0fvoUXsQ2c-5YKKU",
+    ".pre-commit-config.yaml": "D08g5k8WeU-Ls-gBiA85TCt-MGucy86QcO--5ecuD24",
     ".vscode/extensions.json": "7nANXWy-Qc6cLms9TAwEfiPo-VbjlZKZRBbMAa8xfxQ",
     "components.json": "j0y2Iac-jDWWpdlAdurj9ef64yjthyIUAAgvxLmNl5Q",
     "renovate.json": "GzU6WXJW2gkniaDzHdM7VFxgnDHudUhGt36qu-6viAE",
@@ -35,6 +35,7 @@
     "scripts/cargo-codesign.sh": "fP3fQkgkyUx1ho2d-WNnT1jDq5sdoIMqYLjzAAQuRrA",
     "scripts/check-design-craft.mjs": "m9AJfQJlz1ar5xZ38fZ2iridpziq3-Uj8I1sMO2ZRFE",
     "scripts/check-ui-drift.mjs": "cTobu6X1cOfvvs7eH3PCSlnLtdj7fIAI_pY9cs3Wnes",
+    "scripts/merge-without-install.sh": "SSbctMvF7tS4dTx1kDhO1u0sZO7LWdke9XTyWDm9CNQ",
     "scripts/publish-release.sh": "HOkaZ3LvXDqkfc4PEgpnWYY2F0l0VTnNL8BhDebub_k",
     "scripts/tauri-release.sh": "xJqallx-x9rPkcgp-NUoW9IjY2U2yjKvcWh5G7tPj6I",
     "scripts/update-kit-hash.sh": "_w3TXlrltkcUgbGnyatokZOZzC9IAHopSlKlZFYcOuM",
@@ -57,7 +58,7 @@
   },
   "omitted": {},
   "template": {
-    "commit": "9806b79c3ce7fcf7afcf6974fbebec7e1de232bc"
+    "commit": "71f0f4c73296fb48a97b7f682b5b4badf4b14cd4"
   },
   "variants": {}
 }
