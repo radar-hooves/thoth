@@ -31,7 +31,7 @@
     ".vscode/extensions.json": "7nANXWy-Qc6cLms9TAwEfiPo-VbjlZKZRBbMAa8xfxQ",
     "components.json": "j0y2Iac-jDWWpdlAdurj9ef64yjthyIUAAgvxLmNl5Q",
     "renovate.json": "GzU6WXJW2gkniaDzHdM7VFxgnDHudUhGt36qu-6viAE",
-    "scripts/bump-version.sh": "CCqCSQuSk-egA4XpbwxGlkLyZBKUp7aLwq-KSiTnnlk",
+    "scripts/bump-version.sh": "0g5LDdT3dqsySBSeNEdmc2A397kY6JsJqPuszdWjlmo",
     "scripts/cargo-codesign.sh": "fP3fQkgkyUx1ho2d-WNnT1jDq5sdoIMqYLjzAAQuRrA",
     "scripts/check-design-craft.mjs": "m9AJfQJlz1ar5xZ38fZ2iridpziq3-Uj8I1sMO2ZRFE",
     "scripts/check-ui-drift.mjs": "cTobu6X1cOfvvs7eH3PCSlnLtdj7fIAI_pY9cs3Wnes",
@@ -57,7 +57,7 @@
   },
   "omitted": {},
   "template": {
-    "commit": "496c0c34c0459c822ebe4484b999fe952fc6f042"
+    "commit": "9806b79c3ce7fcf7afcf6974fbebec7e1de232bc"
   },
   "variants": {}
 }

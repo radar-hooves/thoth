@@ -54,11 +54,12 @@ guard_forwards() {
 }
 
 # Guard 2: no other tracked file declares the outgoing version as
-# `version = "X"` or `"version": "X"`, or it would go stale at this release.
+# `version = "X"` or `"version": "X"` (not a key that merely ends in
+# `version`, such as `min_app_version`), or it would go stale at this release.
 guard_strays() {
   local current re file skip allowed stray=()
   current="$(jq -r .version "$pkg")"
-  re="\"?version\"?[[:space:]]*[:=][[:space:]]*\"?${current//./\\.}\"?"
+  re="(^|[^_[:alnum:]])\"?version\"?[[:space:]]*[:=][[:space:]]*\"?${current//./\\.}\"?"
   git rev-parse --git-dir >/dev/null 2>&1 || return 0
   while IFS= read -r -d '' file; do
     skip=0
