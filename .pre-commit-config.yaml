@@ -134,17 +134,20 @@ repos:
         types: [rust]
         pass_filenames: false
 
+      # merge-without-install.sh: a clean merge lands from a checkout with no node_modules.
       - id: svelte-check
         name: 'frontend - svelte-check'
-        entry: pnpm check
+        entry: sh scripts/merge-without-install.sh pnpm check
         language: system
+        verbose: true
         types_or: [svelte, ts]
         pass_filenames: false
 
       - id: stylelint
         name: 'frontend - stylelint (blocks raw colour literals)'
-        entry: pnpm lint:css
+        entry: sh scripts/merge-without-install.sh pnpm lint:css
         language: system
+        verbose: true
         types_or: [svelte, css]
         pass_filenames: false
 
@@ -152,14 +155,16 @@ repos:
       # with `pnpm lint:drift --baseline` / `pnpm lint:design --baseline`.
       - id: check-ui-drift
         name: 'design - Hand-rolled what @poodle64/ui already ships'
-        entry: pnpm lint:drift
+        entry: sh scripts/merge-without-install.sh pnpm lint:drift
         language: system
+        verbose: true
         types_or: [svelte, ts]
         pass_filenames: false
 
       - id: check-design-craft
         name: 'design - Craft defects no other gate can see'
-        entry: pnpm lint:design
+        entry: sh scripts/merge-without-install.sh pnpm lint:design
         language: system
+        verbose: true
         types_or: [svelte, ts, css]
         pass_filenames: false
