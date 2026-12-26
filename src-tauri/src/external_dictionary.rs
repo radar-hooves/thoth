@@ -492,7 +492,8 @@ async fn sync_once(require_ready: bool) -> Result<(), String> {
     }
     if base.is_none() {
         // First adoption replaces the local lists: keep what they were.
-        let _ = store_doc(&crate::config::data_dir().join(BEFORE_FILE), &local);
+        store_doc(&crate::config::data_dir().join(BEFORE_FILE), &local)
+            .map_err(|e| format!("{e}. Your lists were left as they were."))?;
     }
     let etag = if base.is_some() {
         state().read().etag.clone()

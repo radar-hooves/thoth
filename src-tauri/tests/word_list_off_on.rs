@@ -81,6 +81,15 @@ async fn edits_made_while_off_are_never_sent() {
     let edited = get_dictionary_entries().unwrap();
     set_enabled(true);
     let post = server.mock("POST", CHANGES).expect(0).create_async().await;
+
+    // The local lists cannot be saved aside: they are not replaced.
+    let backup = dir.path().join("dictionary_before_external.json");
+    std::fs::remove_file(&backup).unwrap();
+    std::fs::create_dir(&backup).unwrap();
+    assert!(sync().await.is_some());
+    assert_eq!(get_dictionary_entries().unwrap(), edited);
+    std::fs::remove_dir(&backup).unwrap();
+
     assert_eq!(sync().await, None);
     post.assert_async().await;
     assert_eq!(get_dictionary_entries().unwrap(), three);
