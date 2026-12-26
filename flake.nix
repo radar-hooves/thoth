@@ -382,6 +382,11 @@
             vulkan-headers
             shaderc
             sherpaOnnxCuda # Parakeet C API, linked via SHERPA_ONNX_LIB_DIR
+            # WebKitGTK plays recordings through GStreamer; wrapGAppsHook4 puts
+            # these on the plugin path.
+            gst_all_1.gstreamer
+            gst_all_1.gst-plugins-base
+            gst_all_1.gst-plugins-good
           ];
 
           env = {
