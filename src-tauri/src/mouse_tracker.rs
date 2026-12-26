@@ -681,7 +681,8 @@ mod tests {
     fn test_get_mouse_position_returns_some_on_x11() {
         // On Linux with X11, this should succeed if DISPLAY is set
         // May return None on Wayland without XWayland
-        if std::env::var("DISPLAY").is_ok() {
+        // XWayland sets DISPLAY too, and Wayland deliberately returns None.
+        if std::env::var("DISPLAY").is_ok() && !crate::shortcuts::is_wayland() {
             let pos = get_mouse_position();
             assert!(
                 pos.is_some(),

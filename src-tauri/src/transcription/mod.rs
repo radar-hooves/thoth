@@ -192,6 +192,7 @@ static LIVE_WARMUP_LOCK: Mutex<()> = Mutex::new(());
 ///
 /// `try_lock`: the live worker polls this from a thread that must stay
 /// responsive to cancel.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // live words is macOS only
 pub(crate) fn open_streaming_decoder() -> Option<Box<dyn live::LiveDecoder>> {
     #[cfg(feature = "parakeet")]
     {
