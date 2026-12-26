@@ -728,8 +728,14 @@ impl TextInsertService {
                 .map(|s| s.success())
                 .unwrap_or(false)
         } else {
+            let paste: &[&str] = if crate::shortcuts::hyprland::is_lua_config() {
+                &[r#"hl.dsp.send_shortcut({ mods = "CTRL", key = "v" })"#]
+            } else {
+                &["sendshortcut", "CTRL,v,activewindow"]
+            };
             Command::new("hyprctl")
-                .args(["dispatch", "sendshortcut", "CTRL,v,activewindow"])
+                .arg("dispatch")
+                .args(paste)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
@@ -770,6 +776,7 @@ impl TextInsertService {
             "xterm",
             "terminator",
             "ghostty",
+            "herdr",
         ]
         .iter()
         .any(|t| class.contains(t))
