@@ -15,6 +15,41 @@ pub fn is_hyprland() -> bool {
     std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
 }
 
+/// Whether Hyprland runs a Lua config. That provider rejects `keyword` and the
+/// hyprlang `dispatch` syntax. Older releases have no `status` and read as no.
+pub(crate) fn is_lua_config() -> bool {
+    Command::new("hyprctl")
+        .args(["status", "-j"])
+        .output()
+        .ok()
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .is_some_and(|status| status["configProvider"] == "lua")
+}
+
+/// Run `hyprctl` and require its `ok` reply: some rejections exit 0.
+fn hyprctl_ok(args: &[&str]) -> Result<(), String> {
+    let out = Command::new("hyprctl")
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let reply = String::from_utf8_lossy(&out.stdout);
+    if out.status.success() && reply.trim() == "ok" {
+        Ok(())
+    } else {
+        Err(reply.trim().to_string())
+    }
+}
+
+/// Turn a "MODS, key" bind string into the Lua form, "MOD + MOD + key".
+fn lua_keys(bind: &str) -> String {
+    let (modifiers, key) = bind.split_once(", ").unwrap_or(("", bind));
+    modifiers
+        .split_whitespace()
+        .chain([key])
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
 fn fifo_path() -> String {
     match std::env::var("XDG_RUNTIME_DIR") {
         Ok(dir) if !dir.is_empty() => format!("{dir}/thoth-shortcuts.fifo"),
@@ -87,6 +122,7 @@ fn bind_shortcuts() {
         binds.push((shortcut_ids::OPEN_HISTORY, history));
     }
 
+    let lua = is_lua_config();
     for (id, accel) in binds {
         if accel.is_empty() {
             continue;
@@ -98,25 +134,30 @@ fn bind_shortcuts() {
             "bind"
         };
 
-        // Clear any stale binds (both variants) before rebinding.
-        for unbind in ["unbind", "unbindr"] {
-            let _ = Command::new("hyprctl")
-                .args(["keyword", unbind, &bind])
-                .output();
-        }
-
-        let dispatch = format!("{bind}, exec, echo {id} > {fifo}");
-        match Command::new("hyprctl")
-            .args(["keyword", bind_type, &dispatch])
-            .output()
-        {
-            Ok(o) if o.status.success() => {
-                tracing::info!("Hyprland bind '{id}' -> {bind} ({bind_type})");
+        let command = format!("echo {id} > {fifo}");
+        let result = if lua {
+            let keys = lua_keys(&bind);
+            // Fails when nothing is bound yet, which is fine.
+            let _ = hyprctl_ok(&["eval", &format!("hl.unbind({keys:?})")]);
+            let flags = if is_modifier_only(&accel) {
+                ", { release = true }"
+            } else {
+                ""
+            };
+            hyprctl_ok(&[
+                "eval",
+                &format!("hl.bind({keys:?}, hl.dsp.exec_cmd({command:?}){flags})"),
+            ])
+        } else {
+            // Clear any stale binds (both variants) before rebinding.
+            for unbind in ["unbind", "unbindr"] {
+                let _ = hyprctl_ok(&["keyword", unbind, &bind]);
             }
-            Ok(o) => tracing::error!(
-                "hyprctl {bind_type} failed for '{id}': {}",
-                String::from_utf8_lossy(&o.stderr)
-            ),
+            hyprctl_ok(&["keyword", bind_type, &format!("{bind}, exec, {command}")])
+        };
+
+        match result {
+            Ok(()) => tracing::info!("Hyprland bind '{id}' -> {bind} ({bind_type})"),
             Err(e) => tracing::error!("hyprctl {bind_type} failed for '{id}': {e}"),
         }
     }
@@ -166,4 +207,17 @@ fn start_fifo_listener<R: Runtime>(app: AppHandle<R>) {
             // Writer closed (EOF) — loop back, reopen, wait for the next write.
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lua_keys_joins_modifiers_and_key() {
+        let lua = |accel| lua_keys(&accelerator_to_hyprland_bind(accel));
+        assert_eq!(lua("CommandOrControl+Shift+Space"), "CTRL + SHIFT + space");
+        assert_eq!(lua("F13"), "f13");
+        assert_eq!(lua("ShiftRight"), "code:62");
+    }
 }
