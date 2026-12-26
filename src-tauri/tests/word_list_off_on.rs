@@ -6,7 +6,8 @@
 use serde_json::{Value, json};
 use thoth_lib::config::{Config, patch_config};
 use thoth_lib::dictionary::{
-    DictionaryEntry, add_dictionary_entry, get_dictionary_entries, remove_dictionary_entry_by_from,
+    DictionaryEntry, add_dictionary_entry, get_dictionary_entries, remove_dictionary_entry,
+    remove_dictionary_entry_by_from, update_dictionary_entry,
 };
 use thoth_lib::external_dictionary::sync_external_dictionary_now;
 
@@ -72,6 +73,11 @@ async fn edits_made_while_off_are_never_sent() {
     let three = [row("teh", "the"), row("adn", "and"), row("hte", "the")];
     let _get = serve(&mut server, &three).await;
     assert_eq!(sync().await, None);
+    assert_eq!(get_dictionary_entries().unwrap(), three);
+
+    // An edit or delete of an entry that has changed since it was seen.
+    assert!(remove_dictionary_entry(row("adn", "stale")).is_err());
+    assert!(update_dictionary_entry(row("adn", "stale"), row("adn", "x")).is_err());
     assert_eq!(get_dictionary_entries().unwrap(), three);
 
     // Off, edit, on: the service's list is adopted and nothing is sent.
