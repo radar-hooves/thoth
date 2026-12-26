@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - **Hyprland with a Lua config pastes and binds shortcuts again**, and Herdr is pasted into as a terminal.
+- **Recordings play in the Linux Nix package**, where History stayed on "Loading audio".
 - **A damaged word-list file no longer empties the shared list.** Thoth leaves the file as it is, says so, and syncs nothing until you repair or delete it. The local API refuses dictionary writes while the shared list is on.
 - **Turning on the shared word list keeps your own lists safe.** Changes made while it is off are never sent, your lists are saved to `dictionary_before_external.json` first, and they are not replaced if that save fails. An edit or delete acts on the entry you saw, or is refused.
 - **Nothing is lost quietly.** A recording with speech and no words stays in History to redo. A failed paste, a stopped microphone or a failed History save shows in the recording indicator with the error sound, and the log no longer holds what you said.
