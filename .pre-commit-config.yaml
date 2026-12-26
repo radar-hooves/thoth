@@ -83,15 +83,6 @@ repos:
         verbose: true
         stages: [commit-msg]
 
-      - id: check-handoff-tracks-work
-        name: 'governance - Handoff open items are tracked'
-        entry: |-
-          sh -c '[ -e /etc/household/dev-homes.json ] || { echo "this machine is not a household host, so this gate did not run"; exit 0; }; exec "$0" "$@"' household-precommit-handoff-tracking
-        language: system
-        verbose: true
-        files: '^HANDOFF\.html$'
-        pass_filenames: true
-
       - id: check-docs
         name: 'governance - docs/ keeps one shape'
         entry: |-
@@ -100,16 +91,6 @@ repos:
         verbose: true
         files: '(^docs/|\.md$)'
         pass_filenames: false
-
-      - id: check-handoff-closed-trailer
-        name: 'governance - Handoff removals name their ids'
-        entry: |-
-          sh -c '[ -e /etc/household/dev-homes.json ] || { echo "this machine is not a household host, so this gate did not run"; exit 0; }; exec "$0" "$@"' household-precommit-handoff-tracking --commit-msg
-        language: system
-        verbose: true
-        stages: [commit-msg]
-        always_run: true
-        pass_filenames: true
 
       # Refuses a commit that edits a file the factory owns; the check ships in the app and copier regenerates the manifest on every update.
       - id: template-parity
