@@ -48,7 +48,7 @@
 		"@sveltejs/vite-plugin-svelte": "7.3.3",
 		"@tailwindcss/vite": "^4.3.0",
 		"@tauri-apps/cli": "2.13.1",
-		"@testing-library/jest-dom": "^7.0.0",
+		"@testing-library/jest-dom": "^8.0.0",
 		"@testing-library/svelte": "^5.4.2",
 		"formsnap": "^2.0.1",
 		"impeccable": "4.13.16",
