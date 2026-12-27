@@ -24,7 +24,7 @@
 		"tauri": "tauri"
 	},
 	"dependencies": {
-		"@poodle64/design-tokens": "^2026.12.2",
+		"@poodle64/design-tokens": "^2026.12.3",
 		"@poodle64/ui": "^2026.12.30",
 		"@tauri-apps/api": "2.13.0",
 		"@tauri-apps/plugin-autostart": "2.7.0",
@@ -42,8 +42,8 @@
 	"devDependencies": {
 		"@internationalized/date": "^3.12.2",
 		"@lucide/svelte": "^1.17.0",
-		"@playwright/test": "1.66.0",
-		"@sveltejs/adapter-static": "4.0.1",
+		"@playwright/test": "1.66.1",
+		"@sveltejs/adapter-static": "4.0.2",
 		"@sveltejs/kit": "3.5.3",
 		"@sveltejs/vite-plugin-svelte": "7.3.3",
 		"@tailwindcss/vite": "^4.3.0",
@@ -51,17 +51,17 @@
 		"@testing-library/jest-dom": "^7.0.0",
 		"@testing-library/svelte": "^5.4.2",
 		"formsnap": "^2.0.1",
-		"impeccable": "4.13.16",
+		"impeccable": "4.13.20",
 		"jsdom": "^31.0.0",
 		"postcss-html": "^2.0.0",
 		"stylelint": "^18.0.0",
 		"stylelint-config-html": "^2.0.0",
 		"stylelint-config-standard": "^41.0.0",
 		"svelte": "5.61.1",
-		"svelte-check": "4.8.1",
+		"svelte-check": "4.8.2",
 		"tailwindcss": "^4.3.0",
 		"typescript": "6.0.3",
-		"vite": "8.4.4",
+		"vite": "8.4.6",
 		"vitest": "^5.0.0"
 	},
 	"imports": {
