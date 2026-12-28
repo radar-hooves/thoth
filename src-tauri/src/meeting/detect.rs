@@ -165,12 +165,17 @@ pub fn sync() {
 /// Meeting mode on. Always says so.
 fn act(action: Action) {
     let result = match action {
-        Action::Start(name) => super::start_transcribed().map(|m| {
-            notify(
+        Action::Start(name) => super::start_transcribed().and_then(|m| {
+            let told = notify(
                 "Thoth is recording",
                 &format!("{name} is using the microphone. Stop it in History, under Meetings."),
             );
-            Some(m.id)
+            if told {
+                return Ok(Some(m.id));
+            }
+            // Never record a call without saying so.
+            tracing::warn!("Stopping the meeting: the user could not be told it started");
+            super::stop().map(|_| None)
         }),
         Action::Stop => super::stop().map(|_| {
             notify("Thoth stopped recording", "The call ended.");
@@ -187,13 +192,16 @@ fn act(action: Action) {
 }
 
 /// A desktop notification: nothing to click, nothing that steals focus.
-fn notify(title: &str, body: &str) {
+/// `false` if it could not be shown.
+fn notify(title: &str, body: &str) -> bool {
     let sent = Command::new("notify-send")
         .args(["--app-name=Thoth", title, body])
         .status();
-    if !sent.as_ref().is_ok_and(|status| status.success()) {
+    let shown = sent.as_ref().is_ok_and(|status| status.success());
+    if !shown {
         tracing::warn!("Could not show the notification {title:?}: {sent:?}");
     }
+    shown
 }
 
 #[cfg(test)]

@@ -309,6 +309,10 @@ pub fn run() {
             // Store the app handle for the few deep paths that emit user-facing
             // events without a handle of their own (e.g. audio device fallback).
             app_handle::set(app.handle().clone());
+            #[cfg(unix)]
+            if let Err(e) = config::make_private(&config::data_dir()) {
+                tracing::warn!("Could not close the data folder to other users: {e}");
+            }
             meeting::detect::sync();
 
             // First launch: ask for both permissions straight away, one system
