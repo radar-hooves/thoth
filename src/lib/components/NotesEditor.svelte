@@ -117,7 +117,22 @@
   }
   .notes :global(ul[data-type='taskList'] li) {
     display: flex;
+    align-items: flex-start;
     gap: 0.5rem;
+  }
+  /* The box sits in the middle of the first line of its text. */
+  .notes :global(ul[data-type='taskList'] li > label) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 1lh;
+  }
+  .notes :global(ul[data-type='taskList'] li > div) {
+    flex: 1;
+    min-width: 0;
+  }
+  .notes :global(li p) {
+    margin-block: 0;
   }
   .notes :global(img) {
     max-width: min(100%, 32rem);

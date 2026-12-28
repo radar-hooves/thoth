@@ -54,7 +54,7 @@
   let writing = $state.raw<string[]>([]);
   let options = $state.raw<NoteOptions | null>(null);
   let template = $state('');
-  let view = $state<'transcript' | 'notes'>('transcript');
+  let view = $state<'transcript' | 'notes' | 'assets'>('transcript');
   let raw = $state(false);
   let busy = $state(false);
   let images = $state.raw<MeetingImage[]>([]);
@@ -91,7 +91,28 @@
     }
   }
 
+  let rawTimer: ReturnType<typeof setTimeout> | undefined;
+  let rawSave: (() => Promise<void>) | null = null;
+
+  /** Save what either editor still holds. */
+  async function flush() {
+    clearTimeout(rawTimer);
+    const save = rawSave;
+    rawSave = null;
+    await save?.();
+    await editor?.flush();
+  }
+
+  function editRaw(id: string, markdown: string) {
+    notes = markdown;
+    rawSave = () =>
+      attempt('save the notes', () => invoke('meeting_save_notes', { id, markdown }));
+    clearTimeout(rawTimer);
+    rawTimer = setTimeout(flush, 600);
+  }
+
   async function select(id: string | null) {
+    await flush();
     selectedId = id;
     segments = [];
     notes = null;
@@ -161,7 +182,7 @@
   async function generate(id: string, confirmedEndpoint: string | null) {
     sending = null;
     // A pending edit must not land on top of the new notes.
-    await editor?.flush();
+    await flush();
     writing = [...writing, id];
     await attempt('write the notes', async () => {
       const text = await invoke<string>('meeting_generate_notes', {
@@ -194,7 +215,7 @@
     const id = selectedId;
     if (!id || !add.length) return;
     await attempt('add the image', async () => {
-      await editor?.flush();
+      await flush();
       try {
         for (const one of add) await one(id);
       } finally {
@@ -254,7 +275,7 @@
     const id = selectedId!;
     deletingImage = null;
     await attempt('delete the image', async () => {
-      await editor?.flush();
+      await flush();
       await invoke('meeting_delete_image', { id, name: image.name });
       await reload(id);
     });
@@ -327,27 +348,50 @@
           options={[
             { value: 'transcript', label: 'Transcript' },
             { value: 'notes', label: 'Notes' },
+            { value: 'assets', label: 'Assets' },
           ]}
           bind:value={view}
         />
         {#if view === 'notes' && notes !== null}
-          <Button variant="ghost" size="sm" aria-pressed={raw} onclick={() => (raw = !raw)}>
+          <Button variant="ghost" size="sm" aria-pressed={raw} onclick={async () => {
+              await flush();
+              raw = !raw;
+            }}>
             {raw ? 'Formatted' : 'Raw Markdown'}
           </Button>
         {/if}
       </div>
 
       <div class="min-h-0 flex-1 overflow-y-auto p-4 text-sm select-text">
-        {#if view === 'transcript'}
-          <div class="space-y-2" aria-live="polite">
-            {#each timeline as { segment, image } (image?.name ?? `${segment!.track}:${segment!.start}`)}
-              {#if image}
-                <figure class="flex items-start gap-2">
-                  <img class="max-w-sm rounded-md" src={image.src} alt="Added at {clock(image.at)}" />
+        {#if view === 'assets'}
+          <label
+            class="border-border text-muted-foreground focus-within:ring-ring block cursor-pointer rounded-lg border border-dashed p-8 text-center focus-within:ring-2"
+          >
+            Add screenshots or slides: drop them here, paste, or click to choose.
+            <input type="file" accept="image/*" multiple class="sr-only" onchange={chosen} />
+          </label>
+          <ul class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
+            {#each images as image (image.name)}
+              <li class="border-border space-y-1 rounded-lg border p-2">
+                <img
+                  class="h-36 w-full object-contain"
+                  src={image.src}
+                  alt="Added at {clock(image.at)}"
+                />
+                <div class="flex items-center justify-between">
+                  <span class="text-muted-foreground text-xs tabular-nums">{clock(image.at)}</span>
                   <Button variant="ghost" size="sm" onclick={() => (deletingImage = image)}>
                     Remove
                   </Button>
-                </figure>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {:else if view === 'transcript'}
+          <div class="space-y-2" aria-live="polite">
+            {#each timeline as { segment, image } (image?.name ?? `${segment!.track}:${segment!.start}`)}
+              {#if image}
+                <img class="max-w-sm rounded-md" src={image.src} alt="Added at {clock(image.at)}" />
               {:else if segment}
                 <p>
                   <span class="text-muted-foreground tabular-nums">{clock(segment.start)}</span>
@@ -367,7 +411,13 @@
         {:else if notes === null}
           <p class="text-muted-foreground">No notes yet. Pick a template below.</p>
         {:else if raw}
-          <pre class="font-mono text-xs whitespace-pre-wrap">{notes}</pre>
+          <textarea
+            class="border-border focus-visible:ring-ring field-sizing-content min-h-full w-full resize-none rounded-md border bg-transparent p-3 font-mono text-xs outline-none focus-visible:ring-2"
+            aria-label="Notes as Markdown"
+            readonly={writing.includes(selected.id)}
+            value={notes}
+            oninput={(e) => editRaw(selected.id, e.currentTarget.value)}
+          ></textarea>
         {:else}
           {#key `${selected.id}:${revision}`}
             <NotesEditor
@@ -382,13 +432,6 @@
             />
           {/key}
         {/if}
-
-        <label
-          class="border-border text-muted-foreground focus-within:ring-ring mt-4 block cursor-pointer rounded-lg border border-dashed p-3 text-center text-xs focus-within:ring-2"
-        >
-          Add screenshots or slides: drop them here, paste, or click to choose.
-          <input type="file" accept="image/*" multiple class="sr-only" onchange={chosen} />
-        </label>
       </div>
 
       <div class="border-border flex flex-wrap items-center gap-2 border-t p-2">
