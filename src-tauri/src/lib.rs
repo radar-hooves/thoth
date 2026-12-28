@@ -596,6 +596,10 @@ pub fn run() {
                 meeting::meeting_list,
                 meeting::meeting_get,
                 meeting::meeting_delete,
+                meeting::meeting_status,
+                meeting::meeting_note_options,
+                meeting::meeting_notes,
+                meeting::meeting_generate_notes,
                 // Control API
                 control_api::get_integrations_status,
                 control_api::set_api_enabled,

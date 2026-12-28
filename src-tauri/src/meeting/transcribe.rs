@@ -270,6 +270,21 @@ struct SegmentEvent<'a> {
     segment: &'a Segment,
 }
 
+static PENDING: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+/// Meetings still being transcribed.
+pub fn pending() -> Vec<String> {
+    PENDING.lock().clone()
+}
+
+struct Pending(String);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        PENDING.lock().retain(|id| *id != self.0);
+    }
+}
+
 /// Work through `rx` until capture ends. Emits `meeting-segment` per line and
 /// `meeting-transcribed` (the meeting id) once the backlog is done.
 // shortcut: quitting the app drops the backlog's lines (not its audio);
@@ -277,7 +292,10 @@ struct SegmentEvent<'a> {
 pub fn spawn(meeting_id: String, rx: Receiver<Chunk>) {
     let (tx, utterances) = crossbeam_channel::unbounded();
     std::thread::spawn(move || cut(rx, tx));
+    PENDING.lock().push(meeting_id.clone());
     std::thread::spawn(move || {
+        // Dropped on every way out, so a meeting is never left "transcribing".
+        let _pending = Pending(meeting_id.clone());
         let mut them: Vec<Segment> = Vec::new();
         for u in utterances {
             // Deleted while the backlog was still being worked through.
@@ -312,6 +330,7 @@ pub fn spawn(meeting_id: String, rx: Receiver<Chunk>) {
                 },
             );
         }
+        drop(_pending);
         crate::app_handle::emit("meeting-transcribed", &meeting_id);
     });
 }

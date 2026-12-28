@@ -458,6 +458,10 @@ function createConfigStore() {
     config.general[key] = value;
   }
 
+  function updateMeetings<K extends keyof MeetingsConfig>(key: K, value: MeetingsConfig[K]): void {
+    config.meetings[key] = value;
+  }
+
   function updateExternalDictionary<K extends keyof ExternalDictionaryConfig>(key: K, value: ExternalDictionaryConfig[K]): void {
     config.externalDictionary[key] = value;
   }
@@ -545,6 +549,9 @@ function createConfigStore() {
     get general() {
       return config.general;
     },
+    get meetings() {
+      return config.meetings;
+    },
     get publish() {
       return config.publish;
     },
@@ -563,6 +570,7 @@ function createConfigStore() {
     updateGeneral,
     updatePublish,
     updateExternalDictionary,
+    updateMeetings,
     setEnhancementApiKey,
     setTelemetry,
   };

@@ -251,3 +251,19 @@
     </SettingsRow>
   {/if}
 </SettingsGroup>
+
+<SettingsGroup title="Meetings">
+  <SettingsRow
+    label="Meeting mode"
+    description="Adds a Meetings tab to History that records a call and transcribes it on this computer. Tell others you are recording."
+  >
+    <Switch
+      aria-label="Meeting mode"
+      checked={configStore.meetings.enabled}
+      onCheckedChange={async (on) => {
+        configStore.updateMeetings('enabled', on);
+        await configStore.save();
+      }}
+    />
+  </SettingsRow>
+</SettingsGroup>

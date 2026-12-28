@@ -2,6 +2,7 @@
 //! dictation, and off unless `meetings.enabled`: nothing here runs otherwise.
 
 mod capture;
+mod notes;
 pub mod store;
 mod transcribe;
 
@@ -165,6 +166,96 @@ pub async fn meeting_get(id: String) -> Result<MeetingDetail, Error> {
         Ok(MeetingDetail { meeting, segments })
     })
     .await
+}
+
+/// What a window needs to pick up where the app is.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    /// The meeting being recorded.
+    active: Option<String>,
+    /// Meetings whose transcript is still being worked through.
+    transcribing: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn meeting_status() -> Result<Status, Error> {
+    blocking(|| {
+        Ok(Status {
+            active: ACTIVE.lock().as_ref().map(|(id, _)| id.clone()),
+            transcribing: transcribe::pending(),
+        })
+    })
+    .await
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteOptions {
+    templates: Vec<String>,
+    templates_dir: PathBuf,
+    /// Set when notes would send the transcript off this computer.
+    remote_endpoint: Option<String>,
+}
+
+#[tauri::command]
+pub async fn meeting_note_options() -> Result<NoteOptions, Error> {
+    blocking(|| {
+        let dir = notes::templates_dir();
+        // So there is somewhere to put a template; listing works without it.
+        let _ = std::fs::create_dir_all(&dir);
+        Ok(NoteOptions {
+            templates: notes::template_names(),
+            templates_dir: dir,
+            remote_endpoint: notes::remote_endpoint(&crate::config::get_config()?.enhancement),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn meeting_notes(id: String) -> Result<Option<String>, Error> {
+    blocking(
+        move || match std::fs::read_to_string(audio_dir(&find(&id)?.id).join("notes.md")) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Error::Other(format!("Failed to read the notes: {e}"))),
+        },
+    )
+    .await
+}
+
+/// `confirmed_endpoint` is the off-computer address the user agreed to send to;
+/// a transcript never leaves without it matching.
+#[tauri::command]
+pub async fn meeting_generate_notes(
+    id: String,
+    template: String,
+    confirmed_endpoint: Option<String>,
+) -> Result<String, Error> {
+    let config = crate::config::get_config()?.enhancement;
+    if let Some(remote) = notes::remote_endpoint(&config)
+        && confirmed_endpoint.as_ref() != Some(&remote)
+    {
+        return Err(Error::Other(format!(
+            "Not confirmed: the transcript would be sent to {remote}"
+        )));
+    }
+    let meeting = find(&id)?;
+    if ACTIVE
+        .lock()
+        .as_ref()
+        .is_some_and(|(a, _)| *a == meeting.id)
+        || transcribe::pending().contains(&meeting.id)
+    {
+        return Err(Error::Other("The transcript is not finished yet".into()));
+    }
+    let segments = store::segments(&*connection().map_err(db_error)?, &id).map_err(db_error)?;
+    let text = notes::generate(&config, &template, &segments).await?;
+    // The folder is gone if the meeting was deleted meanwhile, and this fails.
+    std::fs::write(audio_dir(&meeting.id).join("notes.md"), &text)
+        .map_err(|e| Error::Other(format!("Failed to save the notes: {e}")))?;
+    Ok(text)
 }
 
 #[tauri::command]
