@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import * as AlertDialog from '@poodle64/ui/alert-dialog';
   import { Button } from '@poodle64/ui/button';
   import { Segmented } from '@poodle64/ui/segmented';
   import { SettingsGroup } from '@poodle64/ui/settings-window';
@@ -27,6 +28,15 @@
     | 'toggleEnhancement';
 
   const isMac = /Mac/.test(navigator.userAgent);
+  /** Only Linux detects calls, so only there does recording start by itself. */
+  const detectsCalls = /Linux/.test(navigator.userAgent);
+
+  let acceptingMeetings = $state(false);
+
+  async function setMeetings(on: boolean) {
+    configStore.updateMeetings('enabled', on);
+    await configStore.save();
+  }
 
   const MODES: { value: RecordingMode; label: string; hint: string }[] = [
     { value: 'toggle', label: 'Toggle', hint: 'Press once to start, again to stop.' },
@@ -251,3 +261,48 @@
     </SettingsRow>
   {/if}
 </SettingsGroup>
+
+<SettingsGroup title="Meetings">
+  <SettingsRow
+    label="Meeting mode"
+    description="Adds a Meetings tab to History that records a call and transcribes it on this computer. Tell others you are recording."
+  >
+    <Switch
+      aria-label="Meeting mode"
+      checked={configStore.meetings.enabled}
+      onCheckedChange={async (on) => {
+        if (on) acceptingMeetings = true;
+        else await setMeetings(false);
+      }}
+    />
+  </SettingsRow>
+</SettingsGroup>
+
+<AlertDialog.Root bind:open={acceptingMeetings}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Before you turn on Meeting mode</AlertDialog.Title>
+      <AlertDialog.Description>
+        Thoth records your microphone and your computer's sound, and keeps the audio and transcript
+        on this computer.
+        {#if detectsCalls}
+          It starts by itself whenever a call app or web browser uses the microphone, and stops when
+          the microphone is released.
+        {/if}
+        Recording laws differ by place, and some require everyone's consent. By accepting, you take
+        responsibility for telling the others and getting any consent needed.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        onclick={async () => {
+          acceptingMeetings = false;
+          await setMeetings(true);
+        }}
+      >
+        I accept
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

@@ -252,12 +252,21 @@ impl OpenAiCompatClient {
         // both the instruction and the content in one turn.
         let user_content = prompt_template.replace("{text}", text);
         let max_tokens = output_token_limit(&user_content);
+        self.complete(model, user_content, max_tokens).await
+    }
 
+    /// One user message with an output budget of the caller's choosing.
+    pub async fn complete(
+        &self,
+        model: &str,
+        content: String,
+        max_tokens: usize,
+    ) -> Result<String> {
         let request = ChatCompletionRequest {
             model: model.to_string(),
             messages: vec![ChatMessage {
                 role: "user".to_string(),
-                content: user_content,
+                content,
             }],
             stream: false,
             max_tokens,

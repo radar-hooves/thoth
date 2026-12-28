@@ -71,3 +71,27 @@ CREATE TABLE IF NOT EXISTS trash (
     audio_moved INTEGER NOT NULL DEFAULT 0
 );
 "#;
+
+/// Meetings; their audio is found by id, so no path is stored.
+pub const CREATE_MEETINGS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS meetings (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+)
+"#;
+
+/// Transcript lines of a meeting, timed in seconds from its start.
+pub const CREATE_MEETING_SEGMENTS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS meeting_segments (
+    id INTEGER PRIMARY KEY,
+    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    track TEXT NOT NULL CHECK (track IN ('me', 'them')),
+    start_seconds REAL NOT NULL,
+    end_seconds REAL NOT NULL,
+    text TEXT NOT NULL
+)
+"#;
+
+pub const CREATE_MEETING_SEGMENTS_INDEX: &str = "CREATE INDEX IF NOT EXISTS idx_meeting_segments ON meeting_segments(meeting_id, start_seconds)";

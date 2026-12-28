@@ -103,6 +103,8 @@
 				],
 				"recommends": [
 					"wtype",
+					"pipewire-bin",
+					"libnotify-bin",
 					"xdg-utils",
 					"libayatana-appindicator3-1"
 				],

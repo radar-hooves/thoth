@@ -23,6 +23,7 @@ pub mod export;
 pub mod external_dictionary;
 pub mod keyboard_service;
 pub mod mcp_server;
+pub mod meeting;
 pub mod menus;
 pub mod mouse_tracker;
 pub mod pipeline;
@@ -308,6 +309,11 @@ pub fn run() {
             // Store the app handle for the few deep paths that emit user-facing
             // events without a handle of their own (e.g. audio device fallback).
             app_handle::set(app.handle().clone());
+            #[cfg(unix)]
+            if let Err(e) = config::make_private(&config::data_dir()) {
+                tracing::warn!("Could not close the data folder to other users: {e}");
+            }
+            meeting::detect::sync();
 
             // First launch: ask for both permissions straight away, one system
             // dialog after the other. This runs BEFORE any audio enumeration:
@@ -589,6 +595,27 @@ pub fn run() {
                 keyboard_service::enter_capture_mode,
                 keyboard_service::exit_capture_mode,
                 keyboard_service::report_key_event,
+                // Meetings
+                meeting::meeting_start,
+                meeting::meeting_stop,
+                meeting::meeting_list,
+                meeting::meeting_get,
+                meeting::meeting_delete,
+                meeting::meeting_images,
+                meeting::meeting_add_image,
+                meeting::meeting_add_image_file,
+                meeting::meeting_delete_image,
+                meeting::meeting_save_notes,
+                meeting::meeting_folders,
+                meeting::meeting_create_folder,
+                meeting::meeting_rename,
+                meeting::meeting_set_folder,
+                meeting::meeting_rename_folder,
+                meeting::meeting_model_problem,
+                meeting::meeting_status,
+                meeting::meeting_note_options,
+                meeting::meeting_notes,
+                meeting::meeting_generate_notes,
                 // Control API
                 control_api::get_integrations_status,
                 control_api::set_api_enabled,
@@ -606,7 +633,15 @@ pub fn run() {
         ))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| desktop_shell::window::on_run_event(app, "history", &event));
+        .run(|app, event| {
+            // Finalises a meeting's files and ends its pw-record.
+            if matches!(event, tauri::RunEvent::Exit)
+                && let Err(e) = meeting::stop()
+            {
+                tracing::error!("Failed to stop the meeting on exit: {}", e);
+            }
+            desktop_shell::window::on_run_event(app, "history", &event)
+        });
 }
 
 /// Say once, at startup, what is broken: a damaged word-list file, a refused

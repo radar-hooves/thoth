@@ -17,6 +17,7 @@
   import ExportDialog from '../components/ExportDialog.svelte';
   import HistoryPane from '../components/HistoryPane.svelte';
   import InsightsPane from '../components/InsightsPane.svelte';
+  import MeetingsPane from '../components/MeetingsPane.svelte';
   import WindowControls from '../components/WindowControls.svelte';
   import { configStore } from '../stores/config.svelte';
   import { historyStore } from '../stores/history.svelte';
@@ -28,10 +29,19 @@
   const isLinux = /Linux/.test(navigator.userAgent);
   const showWindowControls = $derived(isLinux && !configStore.general.windowDecorations);
 
-  let view = $state<'history' | 'statistics'>('history');
+  let view = $state<'history' | 'statistics' | 'meetings'>('history');
+  let meetingRecording = $state(false);
+  $effect(() => {
+    if (configStore.config.meetings.enabled) return;
+    meetingRecording = false;
+    if (view === 'meetings') view = 'history';
+  });
   let pane = $state<HistoryPane>();
   let importOpen = $state(false);
   let dragging = $state(false);
+  let meetings = $state<MeetingsPane>();
+  let meetingDrop = $state(false);
+  let droppingImages = false;
   let exportOpen = $state(false);
   let exportIds = $state.raw<string[]>([]);
   let clearOpen = $state(false);
@@ -79,7 +89,18 @@
         void pane?.refreshPasteTarget();
       }),
       getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
-        dragging = payload.type === 'enter' || payload.type === 'over';
+        const over = payload.type === 'enter' || payload.type === 'over';
+        // Images dropped on a meeting join it; anything else is audio to import.
+        if (payload.type === 'enter') {
+          droppingImages =
+            view === 'meetings' && payload.paths.every((p) => /\.(png|jpe?g|gif|webp)$/i.test(p));
+        }
+        if (droppingImages) {
+          meetingDrop = over;
+          if (payload.type === 'drop') void meetings?.addPaths(payload.paths);
+          return;
+        }
+        dragging = over;
         if (payload.type === 'leave') return;
         view = 'history';
         if (payload.type === 'drop' && payload.paths[0]) pane?.acceptDrop(payload.paths[0]);
@@ -97,7 +118,12 @@
     class="border-border grid h-[52px] flex-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b select-none"
   >
     <div class="min-w-0 pl-20 text-xs" aria-live="polite">
-      {#if pipelineStore.isRecording}
+      {#if meetingRecording && view !== 'meetings'}
+        <span class="text-destructive flex items-center gap-1.5">
+          <span class="bg-destructive size-2 animate-pulse rounded-full"></span>
+          Recording meeting
+        </span>
+      {:else if pipelineStore.isRecording}
         <span class="text-destructive flex items-center gap-1.5 tabular-nums">
           <span class="bg-destructive size-2 animate-pulse rounded-full"></span>
           Recording {pipelineStore.formattedDuration}
@@ -111,6 +137,7 @@
       options={[
         { value: 'history', label: 'History' },
         { value: 'statistics', label: 'Statistics' },
+        ...(configStore.config.meetings.enabled ? [{ value: 'meetings', label: 'Meetings' }] : []),
       ]}
       bind:value={view}
     />
@@ -166,6 +193,15 @@
   </div>
   {#if view === 'statistics'}
     <InsightsPane {revision} />
+  {/if}
+  {#if configStore.config.meetings.enabled}
+    <div class={view === 'meetings' ? 'contents' : 'hidden'}>
+      <MeetingsPane
+        bind:this={meetings}
+        bind:recording={meetingRecording}
+        dropping={meetingDrop}
+      />
+    </div>
   {/if}
 </div>
 

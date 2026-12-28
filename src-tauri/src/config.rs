@@ -89,6 +89,13 @@ pub struct ExternalDictionaryConfig {
     pub credential_helper: String,
 }
 
+/// Meeting mode. Off by default: nothing of it runs until enabled.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingsConfig {
+    pub enabled: bool,
+}
+
 /// Main configuration structure
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -115,6 +122,8 @@ pub struct Config {
     pub publish: PublishConfig,
     /// External dictionary service settings
     pub external_dictionary: ExternalDictionaryConfig,
+    /// Meeting mode settings
+    pub meetings: MeetingsConfig,
 }
 
 impl Default for Config {
@@ -131,6 +140,7 @@ impl Default for Config {
             telemetry: TelemetryConfig::default(),
             publish: PublishConfig::default(),
             external_dictionary: ExternalDictionaryConfig::default(),
+            meetings: MeetingsConfig::default(),
         }
     }
 }
@@ -723,6 +733,15 @@ pub(crate) fn data_dir() -> PathBuf {
             PathBuf::from("/tmp")
         })
         .join(".thoth")
+}
+
+/// Create the data folder and close it to other users: it holds recordings,
+/// transcripts and the command socket.
+#[cfg(unix)]
+pub(crate) fn make_private(dir: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(dir)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
 }
 
 /// Ensure the config directory exists
@@ -1505,6 +1524,7 @@ mod tests {
             },
             publish: PublishConfig::default(),
             external_dictionary: ExternalDictionaryConfig::default(),
+            meetings: MeetingsConfig::default(),
         };
 
         let json = serde_json::to_string_pretty(&config).unwrap();
@@ -1932,6 +1952,19 @@ mod tests {
         assert_eq!(out.shortcuts.toggle_recording_alt, default_alt);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_data_folder_is_closed_to_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(".thoth");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        make_private(&dir).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
     const STREAMING_ID: &str = "nemotron-speech-streaming-en-0.6b-560ms-int8";
 
     #[test]
@@ -2107,6 +2140,7 @@ mod tests {
                 device: "box".into(),
                 credential_helper: "print-pw".into(),
             },
+            meetings: MeetingsConfig { enabled: true },
         }
     }
 

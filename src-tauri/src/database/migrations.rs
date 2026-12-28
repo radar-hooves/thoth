@@ -8,9 +8,10 @@ use rusqlite::Connection;
 use crate::database::DatabaseError;
 use crate::database::schema::{
     ALTER_ADD_ENHANCEMENT_DURATION, ALTER_ADD_ENHANCEMENT_MODEL_NAME,
-    ALTER_ADD_TRANSCRIPTION_DURATION, ALTER_ADD_TRANSCRIPTION_MODEL_NAME, CREATE_MIGRATIONS_TABLE,
-    CREATE_TRANSCRIPTIONS_CREATED_AT_INDEX, CREATE_TRANSCRIPTIONS_IS_ENHANCED_INDEX,
-    CREATE_TRANSCRIPTIONS_TABLE, CREATE_TRASH_TABLE,
+    ALTER_ADD_TRANSCRIPTION_DURATION, ALTER_ADD_TRANSCRIPTION_MODEL_NAME,
+    CREATE_MEETING_SEGMENTS_INDEX, CREATE_MEETING_SEGMENTS_TABLE, CREATE_MEETINGS_TABLE,
+    CREATE_MIGRATIONS_TABLE, CREATE_TRANSCRIPTIONS_CREATED_AT_INDEX,
+    CREATE_TRANSCRIPTIONS_IS_ENHANCED_INDEX, CREATE_TRANSCRIPTIONS_TABLE, CREATE_TRASH_TABLE,
 };
 
 /// A database migration with a version number, name, and SQL statements.
@@ -45,6 +46,29 @@ const MIGRATIONS: &[Migration] = &[
         version: 3,
         name: "create_trash_table",
         statements: &[CREATE_TRASH_TABLE],
+    },
+    Migration {
+        version: 4,
+        name: "create_meeting_tables",
+        statements: &[
+            CREATE_MEETINGS_TABLE,
+            CREATE_MEETING_SEGMENTS_TABLE,
+            CREATE_MEETING_SEGMENTS_INDEX,
+        ],
+    },
+    Migration {
+        version: 5,
+        name: "add_meeting_folder",
+        statements: &["ALTER TABLE meetings ADD COLUMN folder TEXT"],
+    },
+    Migration {
+        version: 6,
+        name: "create_meeting_folders",
+        statements: &[
+            "CREATE TABLE meeting_folders (name TEXT PRIMARY KEY)",
+            "INSERT INTO meeting_folders SELECT DISTINCT folder FROM meetings \
+             WHERE folder IS NOT NULL",
+        ],
     },
 ];
 
@@ -160,7 +184,7 @@ mod tests {
         let version: i32 = conn
             .query_row("SELECT MAX(version) FROM migrations", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 6);
     }
 
     #[test]

@@ -251,6 +251,23 @@ impl OllamaClient {
     /// Enhance text using the specified model and prompt template
     ///
     /// The prompt template should contain `{text}` which will be replaced with the input text.
+    /// Generate with an output budget of the caller's choosing: enhancement's
+    /// scales with the prompt, which starves notes on a short meeting.
+    pub async fn generate_sized(&self, model: &str, prompt: &str, max: usize) -> Result<String> {
+        let request = GenerateRequest {
+            model: model.to_string(),
+            prompt: prompt.to_string(),
+            system: None,
+            options: GenerateOptions {
+                temperature: None,
+                num_predict: max,
+                num_ctx: estimate_tokens(prompt.len()) + max + 512,
+            },
+            stream: false,
+        };
+        Ok(self.send_generate_request(&request).await?)
+    }
+
     pub async fn enhance_text(
         &self,
         text: &str,

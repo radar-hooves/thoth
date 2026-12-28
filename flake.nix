@@ -363,7 +363,7 @@
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
             fetcherVersion = 3;
-            hash = "sha256-l2BB0PxStNbTXz34baR/a4p0q8WbYafEmxK5d1e2WSM=";
+            hash = "sha256-8enrilQKYml0Oje7wY64xT+7odThmiRkbpXFTb+Nsdk=";
           };
 
           nativeBuildInputs = with pkgs; [
@@ -428,8 +428,10 @@
               --prefix PATH : ${pkgs.lib.makeBinPath [
                 pkgs.wl-clipboard      # wl-copy / wl-paste
                 pkgs.wtype             # Wayland keyboard simulation
+                pkgs.pipewire          # pw-record (meeting call audio)
                 pkgs.glib.bin          # gsettings (theme detection)
                 pkgs.libcanberra-gtk3  # canberra-gtk-play (sound feedback)
+                pkgs.libnotify         # notify-send (meeting recording notices)
               ]} \
               --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib \
               --set WEBKIT_DISABLE_COMPOSITING_MODE 1

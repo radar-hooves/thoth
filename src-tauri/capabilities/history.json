@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "history",
+  "description": "Only the Meetings pane pastes images",
+  "windows": ["history"],
+  "permissions": ["clipboard-manager:allow-read-image"]
+}

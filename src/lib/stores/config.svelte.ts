@@ -125,6 +125,11 @@ export interface ExternalDictionaryConfig {
   credentialHelper: string;
 }
 
+/** Meeting mode configuration. Off by default. */
+export interface MeetingsConfig {
+  enabled: boolean;
+}
+
 /** What the external dictionary card shows. Never the password itself. */
 export interface ExternalDictionaryStatus {
   hasPassword: boolean;
@@ -232,6 +237,8 @@ export interface Config {
   publish: PublishConfig;
   /** External dictionary service settings */
   externalDictionary: ExternalDictionaryConfig;
+  /** Meeting mode settings */
+  meetings: MeetingsConfig;
 }
 
 /** Default configuration values */
@@ -325,6 +332,9 @@ function getDefaultConfig(): Config {
       username: '',
       device: '',
       credentialHelper: '',
+    },
+    meetings: {
+      enabled: false,
     },
   };
 }
@@ -448,6 +458,10 @@ function createConfigStore() {
     config.general[key] = value;
   }
 
+  function updateMeetings<K extends keyof MeetingsConfig>(key: K, value: MeetingsConfig[K]): void {
+    config.meetings[key] = value;
+  }
+
   function updateExternalDictionary<K extends keyof ExternalDictionaryConfig>(key: K, value: ExternalDictionaryConfig[K]): void {
     config.externalDictionary[key] = value;
   }
@@ -535,6 +549,9 @@ function createConfigStore() {
     get general() {
       return config.general;
     },
+    get meetings() {
+      return config.meetings;
+    },
     get publish() {
       return config.publish;
     },
@@ -553,6 +570,7 @@ function createConfigStore() {
     updateGeneral,
     updatePublish,
     updateExternalDictionary,
+    updateMeetings,
     setEnhancementApiKey,
     setTelemetry,
   };
