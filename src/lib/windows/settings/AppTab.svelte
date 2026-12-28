@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getVersion, setTheme } from '@tauri-apps/api/app';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
   import { toast } from 'svelte-sonner';
@@ -17,7 +18,9 @@
   import WhatsNewDialog from '../../components/WhatsNewDialog.svelte';
   import { configStore, type Appearance } from '../../stores/config.svelte';
   import { modelsStore } from '../../stores/models.svelte';
+  import CompactSelect from './CompactSelect.svelte';
   import { applyWindowDecorations } from './decorations';
+  import { applyUiScale } from './ui-scale';
 
   const isLinux = /Linux/.test(navigator.userAgent);
   const APPEARANCES: { value: Appearance; label: string }[] = [
@@ -72,6 +75,18 @@
     }
   }
 
+  const SCALES = [80, 90, 100, 110, 120].map((n) => ({ value: String(n), label: `${n}%` }));
+
+  async function setUiScale(percent: number) {
+    try {
+      await applyUiScale(percent, [getCurrentWebview(), await WebviewWindow.getByLabel('history')]);
+      configStore.updateGeneral('uiScale', percent);
+      await configStore.save();
+    } catch (error) {
+      toast.error('Failed to change the interface size', { description: String(error) });
+    }
+  }
+
   async function setDecorations(on: boolean) {
     try {
       await applyWindowDecorations(on, [
@@ -117,6 +132,15 @@
       label="Appearance"
       options={APPEARANCES}
       bind:value={() => configStore.general.appearance, (value) => void setAppearance(value)}
+    />
+  </SettingsRow>
+  <SettingsRow label="Interface size" controlId="ui-scale">
+    <CompactSelect
+      id="ui-scale"
+      label="Interface size"
+      value={String(configStore.general.uiScale)}
+      options={SCALES}
+      onchange={(value) => void setUiScale(Number(value))}
     />
   </SettingsRow>
   {#if isLinux}

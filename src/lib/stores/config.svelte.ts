@@ -200,6 +200,8 @@ export interface GeneralConfig {
   windowDecorations: boolean;
   /** Light or dark windows, or whichever the system is using */
   appearance: Appearance;
+  /** Size of the window contents, as a percentage */
+  uiScale: number;
 }
 
 export type Appearance = 'system' | 'light' | 'dark';
@@ -304,6 +306,7 @@ function getDefaultConfig(): Config {
       indicatorStyle: 'cursor-dot',
       windowDecorations: true,
       appearance: 'dark',
+      uiScale: 100,
     },
     recorder: {
       position: 'top-right',

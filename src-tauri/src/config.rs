@@ -531,6 +531,8 @@ pub struct GeneralConfig {
     #[serde(default = "default_true")]
     pub window_decorations: bool,
     pub appearance: Appearance,
+    /// Size of the History and Settings windows' contents, as a percentage.
+    pub ui_scale: u16,
     /// App version recorded on the most recent run.
     ///
     /// `None` only on a genuinely fresh install, which is how the first launch
@@ -558,6 +560,7 @@ impl Default for GeneralConfig {
             indicator_style: IndicatorStyle::default(),
             window_decorations: true,
             appearance: Appearance::default(),
+            ui_scale: 100,
             last_run_version: None,
             whats_new_seen_version: None,
         }
@@ -1511,6 +1514,7 @@ mod tests {
                 indicator_style: IndicatorStyle::CursorDot,
                 window_decorations: true,
                 appearance: Appearance::Light,
+                ui_scale: 90,
                 last_run_version: None,
                 whats_new_seen_version: Some("2026.6.6".to_string()),
             },
@@ -2113,6 +2117,7 @@ mod tests {
                 indicator_style: IndicatorStyle::Pill,
                 window_decorations: false,
                 appearance: Appearance::System,
+                ui_scale: 100,
                 last_run_version: Some("1.2.3".into()),
                 whats_new_seen_version: Some("1.2.2".into()),
             },

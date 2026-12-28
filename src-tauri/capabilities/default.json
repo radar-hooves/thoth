@@ -9,6 +9,7 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "core:window:allow-set-decorations",
+    "core:webview:allow-set-webview-zoom",
     "dialog:default",
     "fs:default",
     "fs:allow-write-text-file",

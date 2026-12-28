@@ -381,6 +381,13 @@ pub fn run() {
                     tracing::info!("Window decorations disabled per config");
                 }
 
+                if cfg.general.ui_scale != 100
+                    && let Some(window) = app.get_webview_window("history")
+                {
+                    // Clamped so a hand-edited file cannot leave the window unusable.
+                    let _ = window.set_zoom(f64::from(cfg.general.ui_scale.clamp(80, 120)) / 100.0);
+                }
+
                 // Start the Local Control API if enabled in config. The API and
                 // MCP server default on. The bearer token lives in its own
                 // reset-proof store (control_api::token_store), generated once
