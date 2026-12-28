@@ -193,6 +193,9 @@ vulkan = ["whisper-rs/vulkan"]
 
 # Linux-specific
 [target.'cfg(target_os = "linux")'.dependencies]
+# Sherpa-ONNX links shared on Linux: the static build's onnxruntime aborts with
+# "free(): invalid pointer" as soon as it starts, taking the app down (#53).
+sherpa-onnx = { version = "2", default-features = false, features = ["shared"], optional = true }
 # whisper-rs - GPU features enabled via --features flag
 whisper-rs = { version = "0.16", default-features = false }
 # XDG Desktop Portal for Wayland global shortcuts

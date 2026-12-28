@@ -64,12 +64,22 @@
         # This archive ships libsherpa-onnx-c-api.so + libonnxruntime.so with the
         # CUDA execution provider (libonnxruntime_providers_cuda.so). cuDNN/cudart
         # are supplied via LD_LIBRARY_PATH in the `cuda` dev shell below.
+        # The version is the crate's, read from Cargo.lock: a library from another
+        # release has a different C ABI and segfaults on model load. After a bump,
+        # the hash below fails until it is updated to match.
+        sherpaVersion = (pkgs.lib.findFirst (c: c.name == "sherpa-onnx-sys")
+          (throw "sherpa-onnx-sys is not in Cargo.lock")
+          (builtins.fromTOML (builtins.readFile ./src-tauri/Cargo.lock)).package).version;
+
         sherpaOnnxCuda = pkgs.stdenvNoCC.mkDerivation {
           pname = "sherpa-onnx-cuda";
-          version = "1.13.2";
+          version = sherpaVersion;
           src = pkgs.fetchurl {
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-cuda-12.x-cudnn-9.x-linux-x64-gpu.tar.bz2";
-            hash = "sha256-vRE8k6GLoPm24MrEaramoXYGvde3cbbq7gy9b5bOY/4=";
+            # The version in the name makes a warm store refetch after a bump
+            # instead of reusing the old archive under the old hash.
+            name = "sherpa-onnx-cuda-${sherpaVersion}.tar.bz2";
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-v${sherpaVersion}-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-linux-x64-gpu.tar.bz2";
+            hash = "sha256-Jme8CpmU1M8H0/ISv5aKW+9+SiqYmoDmidNFqd79HLE=";
           };
           dontConfigure = true;
           dontBuild = true;

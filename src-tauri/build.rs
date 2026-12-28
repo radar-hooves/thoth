@@ -24,5 +24,13 @@ fn main() {
         }
     }
 
+    // The shared Sherpa-ONNX libraries are copied beside the binary; a dependency's
+    // build script cannot set our rpath, so running the binary directly needs this.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var_os("CARGO_FEATURE_PARAKEET").is_some()
+    {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
+    }
+
     tauri_build::build();
 }
