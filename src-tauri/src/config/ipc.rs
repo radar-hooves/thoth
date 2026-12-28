@@ -30,5 +30,6 @@ pub fn patch_config(patch: serde_json::Value) -> Result<serde_json::Value, Error
     {
         tracing::error!("Failed to stop the meeting: {e}");
     }
+    crate::meeting::detect::sync();
     camelised(&config)
 }

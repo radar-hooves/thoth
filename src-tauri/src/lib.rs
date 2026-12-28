@@ -309,6 +309,7 @@ pub fn run() {
             // Store the app handle for the few deep paths that emit user-facing
             // events without a handle of their own (e.g. audio device fallback).
             app_handle::set(app.handle().clone());
+            meeting::detect::sync();
 
             // First launch: ask for both permissions straight away, one system
             // dialog after the other. This runs BEFORE any audio enumeration:

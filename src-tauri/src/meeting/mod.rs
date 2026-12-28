@@ -2,6 +2,7 @@
 //! dictation, and off unless `meetings.enabled`: nothing here runs otherwise.
 
 mod capture;
+pub mod detect;
 mod notes;
 pub mod store;
 mod transcribe;
@@ -96,6 +97,19 @@ pub fn stop() -> Result<Option<Meeting>, Error> {
     find(&id).map(Some)
 }
 
+/// Start recording with a live transcript.
+fn start_transcribed() -> Result<Meeting, Error> {
+    let (tap, chunks) = crossbeam_channel::unbounded();
+    let meeting = start(Some(tap))?;
+    transcribe::spawn(meeting.id.clone(), chunks);
+    Ok(meeting)
+}
+
+/// The id of the meeting being recorded.
+fn active_id() -> Option<String> {
+    ACTIVE.lock().as_ref().map(|(id, _)| id.clone())
+}
+
 /// Delete a meeting and its audio.
 pub fn delete(id: &str) -> Result<(), Error> {
     let active = ACTIVE.lock();
@@ -136,16 +150,7 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn meeting_start() -> Result<Meeting, Error> {
-    tauri_plugin_telemetry::traced(
-        "meeting_start",
-        blocking(|| {
-            let (tap, chunks) = crossbeam_channel::unbounded();
-            let meeting = start(Some(tap))?;
-            transcribe::spawn(meeting.id.clone(), chunks);
-            Ok(meeting)
-        }),
-    )
-    .await
+    tauri_plugin_telemetry::traced("meeting_start", blocking(start_transcribed)).await
 }
 
 #[tauri::command]
@@ -182,7 +187,7 @@ pub struct Status {
 pub async fn meeting_status() -> Result<Status, Error> {
     blocking(|| {
         Ok(Status {
-            active: ACTIVE.lock().as_ref().map(|(id, _)| id.clone()),
+            active: active_id(),
             transcribing: transcribe::pending(),
         })
     })

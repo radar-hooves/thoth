@@ -170,6 +170,11 @@
       listen<string>('meeting-transcribed', ({ payload }) => {
         transcribing = transcribing.filter((id) => id !== payload);
       }),
+      // Started or stopped from the call-detection dialog.
+      listen<string | null>('meeting-changed', async ({ payload }) => {
+        await refresh();
+        if (payload) await select(payload);
+      }),
       // A meeting may have started or ended without this window.
       getCurrentWindow().onFocusChanged(({ payload: focused }) => {
         if (focused) void refresh();
