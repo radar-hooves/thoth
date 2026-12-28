@@ -125,6 +125,11 @@ export interface ExternalDictionaryConfig {
   credentialHelper: string;
 }
 
+/** Meeting mode configuration. Off by default. */
+export interface MeetingsConfig {
+  enabled: boolean;
+}
+
 /** What the external dictionary card shows. Never the password itself. */
 export interface ExternalDictionaryStatus {
   hasPassword: boolean;
@@ -232,6 +237,8 @@ export interface Config {
   publish: PublishConfig;
   /** External dictionary service settings */
   externalDictionary: ExternalDictionaryConfig;
+  /** Meeting mode settings */
+  meetings: MeetingsConfig;
 }
 
 /** Default configuration values */
@@ -325,6 +332,9 @@ function getDefaultConfig(): Config {
       username: '',
       device: '',
       credentialHelper: '',
+    },
+    meetings: {
+      enabled: false,
     },
   };
 }

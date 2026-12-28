@@ -23,6 +23,7 @@ pub mod export;
 pub mod external_dictionary;
 pub mod keyboard_service;
 pub mod mcp_server;
+pub mod meeting;
 pub mod menus;
 pub mod mouse_tracker;
 pub mod pipeline;
@@ -589,6 +590,12 @@ pub fn run() {
                 keyboard_service::enter_capture_mode,
                 keyboard_service::exit_capture_mode,
                 keyboard_service::report_key_event,
+                // Meetings
+                meeting::meeting_start,
+                meeting::meeting_stop,
+                meeting::meeting_list,
+                meeting::meeting_get,
+                meeting::meeting_delete,
                 // Control API
                 control_api::get_integrations_status,
                 control_api::set_api_enabled,
@@ -606,7 +613,15 @@ pub fn run() {
         ))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| desktop_shell::window::on_run_event(app, "history", &event));
+        .run(|app, event| {
+            // Finalises a meeting's files and ends its pw-record.
+            if matches!(event, tauri::RunEvent::Exit)
+                && let Err(e) = meeting::stop()
+            {
+                tracing::error!("Failed to stop the meeting on exit: {}", e);
+            }
+            desktop_shell::window::on_run_event(app, "history", &event)
+        });
 }
 
 /// Say once, at startup, what is broken: a damaged word-list file, a refused

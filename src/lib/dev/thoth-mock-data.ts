@@ -69,6 +69,7 @@ const MOCK_CONFIG = {
   telemetry: { endpoint: '', headersHelper: '' },
   publish: { enabled: false, url: '', username: '' },
   externalDictionary: { enabled: false, url: '', username: '', device: '', credentialHelper: '' },
+  meetings: { enabled: false },
 };
 
 const MOCK_MODELS = [

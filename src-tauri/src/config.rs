@@ -89,6 +89,13 @@ pub struct ExternalDictionaryConfig {
     pub credential_helper: String,
 }
 
+/// Meeting mode. Off by default: nothing of it runs until enabled.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingsConfig {
+    pub enabled: bool,
+}
+
 /// Main configuration structure
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -115,6 +122,8 @@ pub struct Config {
     pub publish: PublishConfig,
     /// External dictionary service settings
     pub external_dictionary: ExternalDictionaryConfig,
+    /// Meeting mode settings
+    pub meetings: MeetingsConfig,
 }
 
 impl Default for Config {
@@ -131,6 +140,7 @@ impl Default for Config {
             telemetry: TelemetryConfig::default(),
             publish: PublishConfig::default(),
             external_dictionary: ExternalDictionaryConfig::default(),
+            meetings: MeetingsConfig::default(),
         }
     }
 }
@@ -1505,6 +1515,7 @@ mod tests {
             },
             publish: PublishConfig::default(),
             external_dictionary: ExternalDictionaryConfig::default(),
+            meetings: MeetingsConfig::default(),
         };
 
         let json = serde_json::to_string_pretty(&config).unwrap();
@@ -2107,6 +2118,7 @@ mod tests {
                 device: "box".into(),
                 credential_helper: "print-pw".into(),
             },
+            meetings: MeetingsConfig { enabled: true },
         }
     }
 

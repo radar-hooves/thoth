@@ -6,5 +6,7 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Thoth needs microphone access to record and transcribe your voice.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Thoth records the other side of your calls when you record a meeting.</string>
 </dict>
 </plist>

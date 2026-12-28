@@ -23,5 +23,12 @@ pub fn get_default_config() -> Result<serde_json::Value, Error> {
 
 #[tauri::command]
 pub fn patch_config(patch: serde_json::Value) -> Result<serde_json::Value, Error> {
-    camelised(&super::patch_config(patch)?)
+    let config = super::patch_config(patch)?;
+    // Turning Meetings off ends a meeting in progress.
+    if !config.meetings.enabled
+        && let Err(e) = crate::meeting::stop()
+    {
+        tracing::error!("Failed to stop the meeting: {e}");
+    }
+    camelised(&config)
 }

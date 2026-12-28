@@ -428,6 +428,7 @@
               --prefix PATH : ${pkgs.lib.makeBinPath [
                 pkgs.wl-clipboard      # wl-copy / wl-paste
                 pkgs.wtype             # Wayland keyboard simulation
+                pkgs.pipewire          # pw-record (meeting call audio)
                 pkgs.glib.bin          # gsettings (theme detection)
                 pkgs.libcanberra-gtk3  # canberra-gtk-play (sound feedback)
               ]} \
