@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::pipeline::ToggleIntent;
@@ -38,7 +39,9 @@ pub fn run_command() -> Option<i32> {
             1
         }
         Err(e) => {
-            eprintln!("thoth: is Thoth running? {e}");
+            eprintln!(
+                "thoth: is Thoth running, with command-line control on (Settings, under Recording)? {e}"
+            );
             1
         }
     })
@@ -54,8 +57,24 @@ fn send(command: &str) -> std::io::Result<String> {
     Ok(reply)
 }
 
-/// Listen for commands. Called once, by the single running instance.
-pub fn listen() {
+static LISTENING: AtomicBool = AtomicBool::new(false);
+
+/// Listen while command-line control is on, and not at all while it is off.
+/// Called at startup and on every settings change, by the single running instance.
+pub fn sync() {
+    let enabled = crate::config::get_config().is_ok_and(|c| c.integrations.cli_control);
+    if enabled {
+        if !LISTENING.swap(true, Ordering::SeqCst) {
+            listen();
+        }
+    } else if LISTENING.swap(false, Ordering::SeqCst) {
+        // Wake the thread so it sees the flag and closes the socket.
+        let _ = UnixStream::connect(socket());
+        let _ = std::fs::remove_file(socket());
+    }
+}
+
+fn listen() {
     let path = socket();
     let _ = std::fs::remove_file(&path);
     let listener = match UnixListener::bind(&path).and_then(|listener| {
@@ -65,11 +84,15 @@ pub fn listen() {
         Ok(listener) => listener,
         Err(e) => {
             tracing::warn!("Command-line control unavailable: {e}");
+            LISTENING.store(false, Ordering::SeqCst);
             return;
         }
     };
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            if !LISTENING.load(Ordering::SeqCst) {
+                break;
+            }
             if let Err(e) = serve(stream) {
                 tracing::debug!("Command-line request failed: {e}");
             }

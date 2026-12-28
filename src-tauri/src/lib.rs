@@ -327,7 +327,7 @@ pub fn run() {
             }
             meeting::detect::sync();
             #[cfg(unix)]
-            cli::listen();
+            cli::sync();
             // A crash mid-dictation can leave the sound faded down.
             std::thread::spawn(ducking::restore);
 

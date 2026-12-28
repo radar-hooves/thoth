@@ -29,9 +29,9 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The output volume from 0 to 1, or `None` when muted or unreadable.
+/// The output volume from 0 to 1 and whether it is muted; `None` when unreadable.
 #[cfg(target_os = "linux")]
-fn volume() -> Option<f32> {
+fn volume() -> Option<(f32, bool)> {
     parse_wpctl(&run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])?)
 }
 
@@ -45,24 +45,20 @@ fn set_volume(level: f32) {
 
 /// `Volume: 0.45`, with `[MUTED]` appended when muted.
 #[cfg(any(target_os = "linux", test))]
-fn parse_wpctl(line: &str) -> Option<f32> {
-    if line.contains("[MUTED]") {
-        return None;
-    }
-    line.strip_prefix("Volume:")?.trim().parse().ok()
+fn parse_wpctl(line: &str) -> Option<(f32, bool)> {
+    let level = line.strip_prefix("Volume:")?.split_whitespace().next()?;
+    Some((level.parse().ok()?, line.contains("[MUTED]")))
 }
 
 #[cfg(target_os = "macos")]
-fn volume() -> Option<f32> {
+fn volume() -> Option<(f32, bool)> {
     let script = |s: &str| run("osascript", &["-e", s]);
-    if script("output muted of (get volume settings)")?.trim() != "false" {
-        return None;
-    }
+    let muted = script("output muted of (get volume settings)")?.trim() != "false";
     let percent: f32 = script("output volume of (get volume settings)")?
         .trim()
         .parse()
         .ok()?;
-    Some(percent / 100.0)
+    Some((percent / 100.0, muted))
 }
 
 #[cfg(target_os = "macos")]
@@ -75,7 +71,7 @@ fn set_volume(level: f32) {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn volume() -> Option<f32> {
+fn volume() -> Option<(f32, bool)> {
     None
 }
 
@@ -109,7 +105,7 @@ pub fn start() {
 fn fade_out() {
     let _guard = VOLUME.lock();
     // Muted or silent already: nothing to fade, and nothing to "restore".
-    let Some(level) = volume().filter(|v| *v > 0.0) else {
+    let Some((level, false)) = volume().filter(|(v, _)| *v > 0.0) else {
         return;
     };
     if let Err(e) = std::fs::write(saved_path(), level.to_string()) {
@@ -132,11 +128,21 @@ pub fn restore() {
         return;
     };
     if let Ok(level) = saved.parse::<f32>() {
-        // Raised by hand since, or muted: leave it as the user set it.
-        if let Some(now) = volume().filter(|now| *now < level) {
-            for step in 1..=STEPS {
-                set_volume(now + (level - now) * f32::from(step) / f32::from(STEPS));
-                std::thread::sleep(STEP);
+        // Unreadable: keep the saved level, so the next stop or startup retries.
+        let Some((now, muted)) = volume() else {
+            tracing::warn!("Could not read the volume; it will be restored later");
+            return;
+        };
+        // Raised by hand since: leave it as the user set it.
+        if now < level {
+            if muted {
+                // Nothing to hear, so no ramp. Setting the level does not unmute.
+                set_volume(level);
+            } else {
+                for step in 1..=STEPS {
+                    set_volume(now + (level - now) * f32::from(step) / f32::from(STEPS));
+                    std::thread::sleep(STEP);
+                }
             }
         }
     }
@@ -148,8 +154,9 @@ mod tests {
     use super::parse_wpctl;
 
     #[test]
-    fn a_muted_output_is_left_alone() {
-        assert_eq!(parse_wpctl("Volume: 0.45\n"), Some(0.45));
-        assert_eq!(parse_wpctl("Volume: 0.45 [MUTED]\n"), None);
+    fn mute_is_told_apart_from_an_unreadable_volume() {
+        assert_eq!(parse_wpctl("Volume: 0.45\n"), Some((0.45, false)));
+        assert_eq!(parse_wpctl("Volume: 0.45 [MUTED]\n"), Some((0.45, true)));
+        assert_eq!(parse_wpctl("no sink\n"), None);
     }
 }
