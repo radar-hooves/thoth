@@ -19,6 +19,8 @@ export interface AudioConfig {
   playSounds: boolean;
   /** Recording cue volume, 0.0 (silent) to 1.0 (full) */
   soundVolume: number;
+  /** Fade the computer's sound out while dictating */
+  fadeWhileRecording: boolean;
 }
 
 /** Transcription engine configuration */
@@ -78,6 +80,8 @@ export interface ShortcutConfig {
   toggleEnhancement: string | null;
   /** Open the History window shortcut (null = unbound) */
   openHistory: string | null;
+  /** Throw the current recording away (null = unbound) */
+  cancelRecording: string | null;
   /** How a recording ends: on a second press, or by itself on silence */
   recordingMode: RecordingMode;
   /** Seconds of silence that end a hands-free recording */
@@ -92,6 +96,8 @@ export interface IntegrationsConfig {
   apiPort: number;
   /** Whether the MCP server is enabled */
   mcpEnabled: boolean;
+  /** Whether `thoth start|stop|toggle|cancel` may drive the running app */
+  cliControl: boolean;
 }
 
 /** Telemetry exporter configuration */
@@ -202,6 +208,8 @@ export interface GeneralConfig {
   appearance: Appearance;
   /** Size of the window contents, as a percentage */
   uiScale: number;
+  /** Delete history once it is this old, in minutes; 0 keeps it */
+  historyMaxAgeMinutes: number;
 }
 
 export type Appearance = 'system' | 'light' | 'dark';
@@ -252,6 +260,7 @@ function getDefaultConfig(): Config {
       sampleRate: 16000,
       playSounds: true,
       soundVolume: 1,
+      fadeWhileRecording: false,
     },
     // Transcription defaults are a guarded copy of TranscriptionConfig::default()
     // in src-tauri/src/config.rs: the placeholder must be type-complete and a
@@ -287,6 +296,7 @@ function getDefaultConfig(): Config {
       copyLast: null,
       toggleEnhancement: null,
       openHistory: null,
+      cancelRecording: null,
       recordingMode: 'toggle',
       handsFreeSilenceSecs: 0,
     },
@@ -307,6 +317,7 @@ function getDefaultConfig(): Config {
       windowDecorations: true,
       appearance: 'dark',
       uiScale: 100,
+      historyMaxAgeMinutes: 0,
     },
     recorder: {
       position: 'top-right',
@@ -315,6 +326,7 @@ function getDefaultConfig(): Config {
       apiEnabled: false,
       apiPort: 8765,
       mcpEnabled: false,
+      cliControl: false,
     },
     telemetry: {
       endpoint: '',
@@ -431,6 +443,10 @@ function createConfigStore() {
    */
   function updateAudio<K extends keyof AudioConfig>(key: K, value: AudioConfig[K]): void {
     config.audio[key] = value;
+  }
+
+  function updateIntegrations<K extends keyof IntegrationsConfig>(key: K, value: IntegrationsConfig[K]): void {
+    config.integrations[key] = value;
   }
 
   /**
@@ -567,6 +583,7 @@ function createConfigStore() {
     loadDefaults,
     save,
     updateAudio,
+    updateIntegrations,
     updateTranscription,
     updateShortcuts,
     updateEnhancement,

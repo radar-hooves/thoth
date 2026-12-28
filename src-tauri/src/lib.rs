@@ -11,12 +11,15 @@ pub mod app_handle;
 pub mod audio;
 pub mod canonical;
 pub mod changelog;
+#[cfg(unix)]
+mod cli;
 pub mod clipboard;
 pub mod commands;
 pub mod config;
 pub mod control_api;
 pub mod database;
 pub mod dictionary;
+mod ducking;
 pub mod enhancement;
 pub mod error;
 pub mod export;
@@ -131,6 +134,10 @@ fn register_shortcuts_from_config(
             .open_history
             .as_deref()
             .map(|accel| (shortcut_ids::OPEN_HISTORY, accel, "Open History")),
+        cfg.shortcuts
+            .cancel_recording
+            .as_deref()
+            .map(|accel| (shortcut_ids::CANCEL_RECORDING, accel, "Cancel recording")),
     ]
     .into_iter()
     .flatten()
@@ -243,6 +250,11 @@ fn is_managed_window(label: &str) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `thoth toggle` and friends talk to the running app and exit.
+    #[cfg(unix)]
+    if let Some(code) = cli::run_command() {
+        std::process::exit(code);
+    }
     ensure_crypto_provider();
 
     let mut builder = desktop_shell::window::plugins_with(
@@ -314,6 +326,10 @@ pub fn run() {
                 tracing::warn!("Could not close the data folder to other users: {e}");
             }
             meeting::detect::sync();
+            #[cfg(unix)]
+            cli::listen();
+            // A crash mid-dictation can leave the sound faded down.
+            std::thread::spawn(ducking::restore);
 
             // First launch: ask for both permissions straight away, one system
             // dialog after the other. This runs BEFORE any audio enumeration:
@@ -331,6 +347,10 @@ pub fn run() {
                 tracing::error!("Failed to initialise database: {}", e);
                 Box::new(e) as Box<dyn std::error::Error>
             })?;
+            let history_changed = app.handle().clone();
+            database::trash::start_history_expiry(move || {
+                let _ = tauri::Emitter::emit(&history_changed, "history-changed", ());
+            });
 
             // Set up the system tray, best-effort: a missing tray icon is
             // cosmetic, and nothing below (shortcuts, transcription warmup)
@@ -646,6 +666,9 @@ pub fn run() {
                 && let Err(e) = meeting::stop()
             {
                 tracing::error!("Failed to stop the meeting on exit: {}", e);
+            }
+            if matches!(event, tauri::RunEvent::Exit) {
+                ducking::restore();
             }
             desktop_shell::window::on_run_event(app, "history", &event)
         });

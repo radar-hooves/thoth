@@ -121,6 +121,9 @@ fn bind_shortcuts() {
     if let Some(history) = cfg.shortcuts.open_history.clone() {
         binds.push((shortcut_ids::OPEN_HISTORY, history));
     }
+    if let Some(cancel) = cfg.shortcuts.cancel_recording.clone() {
+        binds.push((shortcut_ids::CANCEL_RECORDING, cancel));
+    }
 
     let lua = is_lua_config();
     for (id, accel) in binds {

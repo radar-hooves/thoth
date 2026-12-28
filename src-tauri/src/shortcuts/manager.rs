@@ -32,6 +32,7 @@ pub mod shortcut_ids {
     pub const COPY_LAST_TRANSCRIPTION: &str = "copy_last_transcription";
     pub const TOGGLE_ENHANCEMENT: &str = "toggle_enhancement";
     pub const OPEN_HISTORY: &str = "open_history";
+    pub const CANCEL_RECORDING: &str = "cancel_recording";
 }
 
 /// Global shortcut manager instance
@@ -68,6 +69,7 @@ enum ShortcutAction {
     CopyLast,
     ToggleEnhancement,
     OpenHistory,
+    Cancel,
     Recording,
 }
 
@@ -76,6 +78,7 @@ fn action_for(shortcut_id: &str) -> ShortcutAction {
         shortcut_ids::COPY_LAST_TRANSCRIPTION => ShortcutAction::CopyLast,
         shortcut_ids::TOGGLE_ENHANCEMENT => ShortcutAction::ToggleEnhancement,
         shortcut_ids::OPEN_HISTORY => ShortcutAction::OpenHistory,
+        shortcut_ids::CANCEL_RECORDING => ShortcutAction::Cancel,
         _ => ShortcutAction::Recording,
     }
 }
@@ -223,6 +226,9 @@ pub(crate) fn dispatch_shortcut_action<R: Runtime>(
         },
         ShortcutAction::ToggleEnhancement => crate::tray::handle_toggle_enhancement_shortcut(app),
         ShortcutAction::OpenHistory => crate::menus::show_history(app, "history"),
+        ShortcutAction::Cancel => {
+            crate::pipeline::hotkey_toggle(crate::pipeline::ToggleIntent::Cancel)
+        }
         ShortcutAction::Recording => crate::pipeline::hotkey_toggle(match edge {
             Edge::Press => crate::pipeline::ToggleIntent::Toggle,
             Edge::Release => crate::pipeline::ToggleIntent::StopOnly,

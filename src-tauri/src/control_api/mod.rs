@@ -1158,6 +1158,7 @@ mod tests {
             api_enabled: true,
             api_port: port,
             mcp_enabled: false,
+            cli_control: false,
         };
         let _url = format!("http://127.0.0.1:{port}/mcp");
         let status = || async {

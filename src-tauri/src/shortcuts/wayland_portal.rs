@@ -58,7 +58,7 @@ static PORTAL_STARTED: OnceLock<()> = OnceLock::new();
 /// is heavyweight enough that we only register the shortcuts users actually
 /// press. The frontend can request more later through the same path.
 fn requested_shortcuts() -> Vec<NewShortcut> {
-    vec![
+    let mut shortcuts = vec![
         NewShortcut::new(shortcut_ids::TOGGLE_RECORDING, "Toggle recording")
             .preferred_trigger(Some("F13")),
         NewShortcut::new(
@@ -68,7 +68,15 @@ fn requested_shortcuts() -> Vec<NewShortcut> {
         .preferred_trigger(Some("F14")),
         NewShortcut::new(shortcut_ids::OPEN_HISTORY, "Open History")
             .preferred_trigger(Some("CTRL+SHIFT+h")),
-    ]
+    ];
+    // Unbound by default, so only asked for once the user has set it.
+    if crate::config::get_config().is_ok_and(|c| c.shortcuts.cancel_recording.is_some()) {
+        shortcuts.push(NewShortcut::new(
+            shortcut_ids::CANCEL_RECORDING,
+            "Cancel recording",
+        ));
+    }
+    shortcuts
 }
 
 /// Reported to the frontend (event `wayland-shortcuts-status`) so the UI can

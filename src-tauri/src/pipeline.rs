@@ -500,6 +500,8 @@ pub fn pipeline_start_recording(app: AppHandle) -> Result<String, Error> {
                 // Update tray to show recording state
                 tray::set_recording_state(&app, true);
 
+                crate::ducking::start();
+
                 // NOTE: Recording indicator is shown instantly from the shortcut handler
                 // (show_indicator_instant) - no need to show it here again.
                 // The indicator window is pre-warmed at startup so no JS init wait needed.
@@ -1701,6 +1703,15 @@ pub async fn pipeline_toggle_recording(
             return Ok(ToggleOutcome::Ignored);
         }
 
+        let intent = intent.unwrap_or_default();
+        if intent == ToggleIntent::Cancel {
+            pipeline_cancel(app).await?;
+            return Ok(ToggleOutcome::Ignored);
+        }
+        if intent == ToggleIntent::StartOnly && crate::audio::is_recording() {
+            return Ok(ToggleOutcome::Ignored);
+        }
+
         if crate::audio::is_recording() {
             // --- STOP ---
             // Play BONG now, before disarming, so the sound is always paired with
@@ -1737,7 +1748,7 @@ pub(crate) fn hotkey_toggle(intent: ToggleIntent) {
                 // The start cue is decided here, against the state this press
                 // actually meets, so a quick second tap never chimes "start"
                 // for what is a stop.
-                if intent == ToggleIntent::Toggle {
+                if matches!(intent, ToggleIntent::Toggle | ToggleIntent::StartOnly) {
                     crate::recording_indicator::maybe_play_start_indicator(&app);
                 }
                 let result = match effective_pipeline_config() {
@@ -1769,6 +1780,10 @@ pub enum ToggleIntent {
     /// Stop a running recording; do nothing if there is none. Hold-to-record's
     /// key-up (#111), which must never start one.
     StopOnly,
+    /// Start a recording; do nothing if one is running.
+    StartOnly,
+    /// Throw the running recording away.
+    Cancel,
 }
 
 /// The outcome of a `pipeline_toggle_recording` call.

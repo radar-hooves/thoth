@@ -83,6 +83,7 @@
     const listeners = [
       listen<Command>('history-command', (event) => run(event.payload)),
       listen('pipeline-complete', refresh),
+      listen('history-changed', refresh),
       getCurrentWindow().onFocusChanged(({ payload: focused }) => {
         if (!focused) return;
         refresh();
