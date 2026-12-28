@@ -223,6 +223,19 @@ fn is_echo(me: &Segment, them: &[Segment]) -> bool {
     mine.len() >= 3 && repeated * 10 >= mine.len() * needed
 }
 
+/// Drop Whisper's stage directions (`*mimics*`) and dialogue dash.
+fn clean(text: &str) -> String {
+    let parts: Vec<&str> = text.split('*').collect();
+    // An unpaired asterisk was said, or is part of a word.
+    let spoken = if parts.len() % 2 == 1 {
+        parts.into_iter().step_by(2).collect()
+    } else {
+        text.to_string()
+    };
+    let spoken = spoken.split_whitespace().collect::<Vec<_>>().join(" ");
+    spoken.strip_prefix("- ").unwrap_or(&spoken).to_string()
+}
+
 /// What Whisper writes for noise that holds no words.
 // shortcut: also drops a line that really was only "Thank you"; use the model's
 // no-speech probability if the transcription API ever exposes it.
@@ -324,7 +337,7 @@ pub fn spawn(meeting_id: String, rx: Receiver<Chunk>) {
                 track: u.track,
                 start: u.start as f64 / RATE as f64,
                 end: u.end as f64 / RATE as f64,
-                text: transcribe_or_mark(&u.samples),
+                text: clean(&transcribe_or_mark(&u.samples)),
             };
             if is_phantom(&segment.text) {
                 continue;
@@ -462,6 +475,17 @@ mod tests {
         let later = line(Track::Me, 40.0, "shall we ship the release on Friday");
         assert!(!is_echo(&later, &them));
         assert!(!is_echo(&line(Track::Me, 10.0, "Friday?"), &them));
+    }
+
+    #[test]
+    fn strips_what_nobody_said() {
+        assert_eq!(clean("*mimics* That sounds odd."), "That sounds odd.");
+        assert_eq!(
+            clean("- A release can - by itself."),
+            "A release can - by itself."
+        );
+        assert_eq!(clean("2 * 3 is six"), "2 * 3 is six");
+        assert_eq!(clean("*coughs*"), "");
     }
 
     #[test]

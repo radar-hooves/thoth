@@ -6,6 +6,8 @@
   import * as Dialog from '@poodle64/ui/dialog';
   import { Button } from '@poodle64/ui/button';
   import { About } from '@poodle64/ui/about';
+  // The app icon, not the ibis character: few systems have a font that draws it.
+  import logo from '../../../src-tauri/icons/128x128@2x.png';
 
   interface Props {
     open: boolean;
@@ -65,7 +67,7 @@
         writeClipboard={writeText}
       >
         {#snippet brand()}
-          <span class="block text-center text-7xl leading-none">𓅝</span>
+          <img src={logo} alt="" class="mx-auto size-20" />
         {/snippet}
       </About>
     </div>
