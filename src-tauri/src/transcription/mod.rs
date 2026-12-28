@@ -365,23 +365,18 @@ fn init_transcription_unlocked(model_path: String) -> Result<(), Error> {
             }
         }
 
-        // No whisper model found, check for ONNX files (parakeet)
-        #[cfg(feature = "parakeet")]
+        // No whisper model found, check for ONNX files (Sherpa-ONNX)
+        if ["encoder.int8.onnx", "model.int8.onnx", "encoder_model.ort"]
+            .iter()
+            .any(|name| path.join(name).exists())
         {
-            let encoder = path.join("encoder.int8.onnx");
-            if encoder.exists() {
-                tracing::info!("Found ONNX model in directory, using Parakeet backend");
+            #[cfg(feature = "parakeet")]
+            {
+                tracing::info!("Found ONNX model in directory, using Sherpa-ONNX backend");
                 return init_parakeet_transcription_unlocked(model_path);
             }
-        }
-        #[cfg(not(feature = "parakeet"))]
-        {
-            let encoder = path.join("encoder.int8.onnx");
-            if encoder.exists() {
-                tracing::warn!(
-                    "ONNX models found but Parakeet backend not available in this build"
-                );
-            }
+            #[cfg(not(feature = "parakeet"))]
+            tracing::warn!("ONNX models found but Parakeet backend not available in this build");
         }
 
         return Err(format!(

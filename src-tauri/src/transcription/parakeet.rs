@@ -30,38 +30,73 @@ impl TranscriptionService {
             ));
         }
 
-        // Check for required files
-        let encoder = model_dir.join("encoder.int8.onnx");
-        let decoder = model_dir.join("decoder.int8.onnx");
-        let joiner = model_dir.join("joiner.int8.onnx");
-        let tokens = model_dir.join("tokens.txt");
-
-        for path in [&encoder, &decoder, &joiner, &tokens] {
-            if !path.exists() {
-                return Err(anyhow!("Required model file not found: {}", path.display()));
+        // Each model family has its own file layout, so the files name the family.
+        let has = |name: &str| model_dir.join(name).exists();
+        let required: &[&str] = if has("encoder_model.ort") {
+            &[
+                "encoder_model.ort",
+                "decoder_model_merged.ort",
+                "tokens.txt",
+            ]
+        } else if has("model.int8.onnx") {
+            &["model.int8.onnx", "tokens.txt"]
+        } else if has("encoder.int8.onnx") && !has("joiner.int8.onnx") {
+            &["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"]
+        } else {
+            &[
+                "encoder.int8.onnx",
+                "decoder.int8.onnx",
+                "joiner.int8.onnx",
+                "tokens.txt",
+            ]
+        };
+        for name in required {
+            if !has(name) {
+                return Err(anyhow!(
+                    "Required model file not found: {}",
+                    model_dir.join(name).display()
+                ));
             }
         }
 
-        tracing::info!("Loading Parakeet model from {}", model_dir.display());
+        tracing::info!("Loading Sherpa-ONNX model from {}", model_dir.display());
 
-        let encoder_str = encoder.to_string_lossy().to_string();
-        let decoder_str = decoder.to_string_lossy().to_string();
-        let joiner_str = joiner.to_string_lossy().to_string();
-        let tokens_str = tokens.to_string_lossy().to_string();
+        let file = |name: &str| Some(model_dir.join(name).to_string_lossy().to_string());
         let num_threads = num_cpus::get().min(8) as i32;
 
         let build_config = |provider: Option<String>| {
             let mut config = OfflineRecognizerConfig::default();
-            config.model_config.transducer = OfflineTransducerModelConfig {
-                encoder: Some(encoder_str.clone()),
-                decoder: Some(decoder_str.clone()),
-                joiner: Some(joiner_str.clone()),
-            };
-            config.model_config.tokens = Some(tokens_str.clone());
-            config.model_config.model_type = Some("nemo_transducer".into());
-            config.model_config.num_threads = num_threads;
-            config.model_config.debug = false;
-            config.model_config.provider = provider;
+            let model = &mut config.model_config;
+            match required[0] {
+                // Moonshine
+                "encoder_model.ort" => {
+                    model.moonshine.encoder = file("encoder_model.ort");
+                    model.moonshine.merged_decoder = file("decoder_model_merged.ort");
+                }
+                // NeMo CTC
+                "model.int8.onnx" => model.nemo_ctc.model = file("model.int8.onnx"),
+                // Canary has no joiner and no language detection: pinned to English.
+                _ if required.len() == 3 => {
+                    model.canary.encoder = file("encoder.int8.onnx");
+                    model.canary.decoder = file("decoder.int8.onnx");
+                    model.canary.src_lang = Some("en".into());
+                    model.canary.tgt_lang = Some("en".into());
+                    model.canary.use_pnc = true;
+                }
+                // NeMo transducer (Parakeet)
+                _ => {
+                    model.transducer = OfflineTransducerModelConfig {
+                        encoder: file("encoder.int8.onnx"),
+                        decoder: file("decoder.int8.onnx"),
+                        joiner: file("joiner.int8.onnx"),
+                    };
+                    model.model_type = Some("nemo_transducer".into());
+                }
+            }
+            model.tokens = file("tokens.txt");
+            model.num_threads = num_threads;
+            model.debug = false;
+            model.provider = provider;
             config.decoding_method = Some("greedy_search".into());
             config
         };
@@ -191,6 +226,35 @@ impl TranscriptionService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Loads each downloaded model and transcribes its bundled sample.
+    /// `THOTH_ASR_DIR=<unpacked archives> cargo test ... -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs downloaded models"]
+    fn every_unpacked_model_transcribes_its_sample() {
+        let root = std::env::var("THOTH_ASR_DIR").expect("THOTH_ASR_DIR");
+        for entry in std::fs::read_dir(root).unwrap() {
+            let dir = entry.unwrap().path();
+            let wav = ["test_wavs/0.wav", "test_wavs/en.wav"]
+                .iter()
+                .map(|name| dir.join(name))
+                .find(|path| path.exists())
+                .expect("sample wav");
+            let loading = std::time::Instant::now();
+            let mut service = TranscriptionService::new(&dir).unwrap();
+            let loaded = loading.elapsed();
+            let (samples, rate) = crate::audio::wav::read_mono_f32(&wav).unwrap();
+            let started = std::time::Instant::now();
+            let text = service.transcribe(&wav).unwrap();
+            println!(
+                "{}: load {loaded:.1?}, {:.1}s audio in {:.2?}: {text}",
+                dir.file_name().unwrap().to_string_lossy(),
+                samples.len() as f32 / rate as f32,
+                started.elapsed(),
+            );
+            assert!(!text.trim().is_empty());
+        }
+    }
 
     #[test]
     fn test_service_creation_missing_model() {
