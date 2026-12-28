@@ -363,7 +363,7 @@
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
             fetcherVersion = 3;
-            hash = "sha256-l2BB0PxStNbTXz34baR/a4p0q8WbYafEmxK5d1e2WSM=";
+            hash = "sha256-8enrilQKYml0Oje7wY64xT+7odThmiRkbpXFTb+Nsdk=";
           };
 
           nativeBuildInputs = with pkgs; [

@@ -55,6 +55,7 @@
     null
   );
   let dragging = $state(false);
+  let pointer = $state.raw({ x: 0, y: 0 });
   /** A drag ends in a click on the row it started on, which must not select it. */
   let dragged = false;
 
@@ -122,6 +123,10 @@
       let text: string | null;
       if (what === 'notes') {
         text = await invoke<string | null>('meeting_notes', { id: meeting.id });
+        // The notes link to images beside them; elsewhere they need the full path.
+        const [image] = await invoke<{ dir: string }[]>('meeting_images', { id: meeting.id });
+        const path = (_: string, name: string) => `](<${image?.dir}/images/${name}>)`;
+        if (image) text = text?.replace(/\]\(images\/([^)]*)\)/g, path) ?? null;
       } else {
         const detail = await invoke<{ segments: MeetingSegment[] }>('meeting_get', {
           id: meeting.id,
@@ -157,6 +162,7 @@
     if (!drag) return;
     if (!dragging && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
     dragging = dragged = true;
+    pointer = { x: event.clientX, y: event.clientY };
     const under = document.elementFromPoint(event.clientX, event.clientY);
     const over = under?.closest<HTMLElement>('[data-folder]')?.dataset.folder ?? null;
     if (over !== drag.over) drag = { ...drag, over };
@@ -180,6 +186,17 @@
 </script>
 
 <svelte:window onpointermove={follow} onpointerup={drop} onpointercancel={drop} />
+
+{#if dragging && drag}
+  <!-- Moved by transform, which needs no layout, so it keeps up with the pointer. -->
+  <div
+    aria-hidden="true"
+    class="bg-popover text-popover-foreground border-border pointer-events-none fixed top-0 left-0 z-50 max-w-56 truncate rounded-md border px-2 py-1.5 text-sm shadow-lg"
+    style:transform="translate({pointer.x + 12}px, {pointer.y + 8}px)"
+  >
+    {drag.meeting.title}
+  </div>
+{/if}
 
 <!-- The same items serve the right-click menu and the three dots. -->
 {#snippet meetingItems(Menu: typeof DropdownMenu | typeof ContextMenu, meeting: Meeting)}

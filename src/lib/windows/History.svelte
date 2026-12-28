@@ -39,6 +39,9 @@
   let pane = $state<HistoryPane>();
   let importOpen = $state(false);
   let dragging = $state(false);
+  let meetings = $state<MeetingsPane>();
+  let meetingDrop = $state(false);
+  let droppingImages = false;
   let exportOpen = $state(false);
   let exportIds = $state.raw<string[]>([]);
   let clearOpen = $state(false);
@@ -86,7 +89,18 @@
         void pane?.refreshPasteTarget();
       }),
       getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
-        dragging = payload.type === 'enter' || payload.type === 'over';
+        const over = payload.type === 'enter' || payload.type === 'over';
+        // Images dropped on a meeting join it; anything else is audio to import.
+        if (payload.type === 'enter') {
+          droppingImages =
+            view === 'meetings' && payload.paths.every((p) => /\.(png|jpe?g|gif|webp)$/i.test(p));
+        }
+        if (droppingImages) {
+          meetingDrop = over;
+          if (payload.type === 'drop') void meetings?.addPaths(payload.paths);
+          return;
+        }
+        dragging = over;
         if (payload.type === 'leave') return;
         view = 'history';
         if (payload.type === 'drop' && payload.paths[0]) pane?.acceptDrop(payload.paths[0]);
@@ -182,7 +196,11 @@
   {/if}
   {#if configStore.config.meetings.enabled}
     <div class={view === 'meetings' ? 'contents' : 'hidden'}>
-      <MeetingsPane bind:recording={meetingRecording} />
+      <MeetingsPane
+        bind:this={meetings}
+        bind:recording={meetingRecording}
+        dropping={meetingDrop}
+      />
     </div>
   {/if}
 </div>

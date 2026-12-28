@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   addSegment,
   byFolder,
-  markdownBlocks,
   transcriptMarkdown,
   type Meeting,
   type MeetingSegment,
@@ -42,13 +41,6 @@ describe('meeting', () => {
       ['Clients', ['c']],
       ['Empty', []],
       ['Work', ['a', 'd']],
-    ]);
-  });
-
-  it('keeps markup in notes as text', () => {
-    expect(markdownBlocks('## A\n\n- [ ] <img src=x> **now**')).toEqual([
-      { kind: 'heading', runs: ['A'] },
-      { kind: 'item', runs: ['☐ <img src=x> ', 'now', ''] },
     ]);
   });
 });

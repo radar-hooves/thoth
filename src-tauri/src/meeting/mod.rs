@@ -3,6 +3,7 @@
 
 mod capture;
 pub mod detect;
+mod images;
 mod notes;
 pub mod store;
 mod transcribe;
@@ -225,6 +226,117 @@ pub async fn meeting_rename(id: String, title: String) -> Result<(), Error> {
     .await
 }
 
+#[derive(serde::Serialize)]
+pub struct ImageView {
+    name: String,
+    at: u64,
+    /// The folder the notes' `images/...` links are relative to.
+    dir: PathBuf,
+    /// A `data:` URL, which the content policy already allows.
+    src: String,
+}
+
+#[tauri::command]
+pub async fn meeting_images(id: String) -> Result<Vec<ImageView>, Error> {
+    use base64::Engine;
+
+    blocking(move || {
+        let dir = audio_dir(&find(&id)?.id);
+        images::list(&dir)
+            .into_iter()
+            .map(|image| {
+                let bytes = std::fs::read(&image.path)
+                    .map_err(|e| Error::Other(format!("Failed to read an image: {e}")))?;
+                let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                Ok(ImageView {
+                    src: format!("data:{};base64,{data}", image.mime),
+                    name: image.name,
+                    at: image.at,
+                    dir: dir.clone(),
+                })
+            })
+            .collect()
+    })
+    .await
+}
+
+/// Change the notes, if there are any.
+fn edit_notes(dir: &std::path::Path, change: impl FnOnce(&str) -> String) -> Result<(), Error> {
+    let path = dir.join("notes.md");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => std::fs::write(&path, change(&text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+    .map_err(|e| Error::Other(format!("Failed to update the notes: {e}")))
+}
+
+/// Filed at the current time while recording, else at the end.
+fn add_image(id: &str, bytes: &[u8]) -> Result<(), Error> {
+    let meeting = find(id)?;
+    let time = |text: &str| chrono::DateTime::parse_from_rfc3339(text).ok();
+    let now = meeting
+        .ended_at
+        .as_deref()
+        .and_then(time)
+        .unwrap_or_else(|| chrono::Utc::now().into());
+    let at = time(&meeting.started_at).map_or(0, |start| (now - start).num_seconds().max(0) as u64);
+    let dir = audio_dir(&meeting.id);
+    let name = images::add(&dir, at, bytes)?;
+    let number = images::list(&dir).len();
+    edit_notes(&dir, |notes| images::append(notes, number, &name))
+}
+
+/// The image is the raw body; the meeting is named in a header.
+#[tauri::command]
+pub async fn meeting_add_image(request: tauri::ipc::Request<'_>) -> Result<(), Error> {
+    let id = request
+        .headers()
+        .get("meeting-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let (Some(id), tauri::ipc::InvokeBody::Raw(bytes)) = (id, request.body()) else {
+        return Err(Error::Other("No image was sent".into()));
+    };
+    let bytes = bytes.clone();
+    blocking(move || add_image(&id, &bytes)).await
+}
+
+/// For a file dropped on the window.
+#[tauri::command]
+pub async fn meeting_add_image_file(id: String, path: PathBuf) -> Result<(), Error> {
+    use std::io::Read;
+
+    blocking(move || {
+        let mut bytes = Vec::new();
+        // Bounded, whatever was dropped; one byte over the limit is refused.
+        std::fs::File::open(&path)
+            .and_then(|file| file.take((20 << 20) + 1).read_to_end(&mut bytes))
+            .map_err(|e| Error::Other(format!("Failed to read the image: {e}")))?;
+        add_image(&id, &bytes)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn meeting_delete_image(id: String, name: String) -> Result<(), Error> {
+    blocking(move || {
+        let dir = audio_dir(&find(&id)?.id);
+        images::remove(&dir, &name)?;
+        edit_notes(&dir, |notes| images::strip(notes, &name))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn meeting_save_notes(id: String, markdown: String) -> Result<(), Error> {
+    blocking(move || {
+        std::fs::write(audio_dir(&find(&id)?.id).join("notes.md"), markdown)
+            .map_err(|e| Error::Other(format!("Failed to save the notes: {e}")))
+    })
+    .await
+}
+
 /// Why notes cannot be written with the configured model, if they cannot.
 #[tauri::command]
 pub async fn meeting_model_problem() -> Result<Option<String>, Error> {
@@ -314,7 +426,10 @@ pub async fn meeting_generate_notes(
         return Err(Error::Other("The transcript is not finished yet".into()));
     }
     let segments = store::segments(&*connection().map_err(db_error)?, &id).map_err(db_error)?;
-    let text = notes::generate(&config, &template, &segments).await?;
+    let pictures = images::list(&audio_dir(&meeting.id));
+    let times: Vec<u64> = pictures.iter().map(|i| i.at).collect();
+    let text = notes::generate(&config, &template, &segments, &times).await?;
+    let text = images::place(&text, &pictures);
     // The folder is gone if the meeting was deleted meanwhile, and this fails.
     std::fs::write(audio_dir(&meeting.id).join("notes.md"), &text)
         .map_err(|e| Error::Other(format!("Failed to save the notes: {e}")))?;

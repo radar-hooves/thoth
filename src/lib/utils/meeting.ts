@@ -53,29 +53,3 @@ export function transcriptMarkdown(title: string, segments: MeetingSegment[]): s
   );
   return [`# ${title}`, ...lines].join('\n\n');
 }
-
-export interface Block {
-  kind: 'heading' | 'item' | 'text';
-  /** Alternating plain and bold runs, starting with plain. */
-  runs: string[];
-}
-
-/**
- * The little Markdown the templates use. It yields text for Svelte to
- * interpolate, never HTML, so nothing said in a meeting can become markup.
- */
-export function markdownBlocks(markdown: string): Block[] {
-  return markdown
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const heading = /^#{1,6}\s+(.*)$/.exec(line);
-      const item = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
-      const body = (heading ?? item)?.[1] ?? line;
-      return {
-        kind: heading ? 'heading' : item ? 'item' : 'text',
-        runs: body.replace(/^\[ \]/, '☐').replace(/^\[[xX]\]/, '☑').split('**'),
-      };
-    });
-}

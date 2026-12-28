@@ -18,6 +18,7 @@
     },
     "autostart:default",
     "clipboard-manager:allow-write-text",
+    "clipboard-manager:allow-read-image",
     "updater:default",
     "process:allow-restart",
     "telemetry:default"

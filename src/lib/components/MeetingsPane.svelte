@@ -11,12 +11,13 @@
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
   import { Button } from '@poodle64/ui/button';
   import { Segmented } from '@poodle64/ui/segmented';
+  import { readImage } from '@tauri-apps/plugin-clipboard-manager';
   import MeetingTree from './MeetingTree.svelte';
+  import NotesEditor from './NotesEditor.svelte';
   import CompactSelect from '../windows/settings/CompactSelect.svelte';
   import {
     addSegment,
     clock,
-    markdownBlocks,
     type Meeting,
     type MeetingSegment,
   } from '../utils/meeting';
@@ -24,9 +25,18 @@
   interface Props {
     /** The meeting being recorded, for the window header. */
     recording?: boolean;
+    /** Image files are being dragged over the window. */
+    dropping?: boolean;
   }
 
-  let { recording = $bindable(false) }: Props = $props();
+  let { recording = $bindable(false), dropping = false }: Props = $props();
+
+  interface MeetingImage {
+    name: string;
+    at: number;
+    dir: string;
+    src: string;
+  }
 
   interface NoteOptions {
     templates: string[];
@@ -47,12 +57,25 @@
   let view = $state<'transcript' | 'notes'>('transcript');
   let raw = $state(false);
   let busy = $state(false);
-  let deleting = $state.raw<Meeting | null>(null);
+  let images = $state.raw<MeetingImage[]>([]);
+  let deletingImage = $state.raw<MeetingImage | null>(null);
+  /** Bumped when the notes file changes under the editor. */
+  let revision = $state(0);
+  let editor = $state<NotesEditor>();
+  let root: HTMLElement;
+  let rewriting = $state(false);
   let sending = $state.raw<{ id: string; endpoint: string } | null>(null);
 
   let modelProblem = $state<string | null>(null);
 
   const selected = $derived(meetings.find((m) => m.id === selectedId) ?? null);
+  /** Spoken lines and images in the order they happened. */
+  const timeline = $derived(
+    [
+      ...segments.map((segment) => ({ at: segment.start, segment, image: null })),
+      ...images.map((image) => ({ at: image.at, segment: null, image })),
+    ].sort((a, b) => a.at - b.at)
+  );
   const unfinished = $derived(
     !!selected && (selected.id === activeId || transcribing.includes(selected.id))
   );
@@ -72,14 +95,18 @@
     selectedId = id;
     segments = [];
     notes = null;
+    images = [];
     view = 'transcript';
     if (!id) return;
     await attempt('open the meeting', async () => {
-      const [detail, saved] = await Promise.all([
+      const [detail, saved, pictures] = await Promise.all([
         invoke<{ segments: MeetingSegment[] }>('meeting_get', { id }),
         invoke<string | null>('meeting_notes', { id }),
+        invoke<MeetingImage[]>('meeting_images', { id }),
       ]);
       if (selectedId !== id) return;
+      images = pictures;
+      revision++;
       segments = detail.segments.reduce(addSegment, segments);
       notes = saved;
       if (saved) view = 'notes';
@@ -133,6 +160,8 @@
 
   async function generate(id: string, confirmedEndpoint: string | null) {
     sending = null;
+    // A pending edit must not land on top of the new notes.
+    await editor?.flush();
     writing = [...writing, id];
     await attempt('write the notes', async () => {
       const text = await invoke<string>('meeting_generate_notes', {
@@ -142,10 +171,93 @@
       });
       if (selectedId === id) {
         notes = text;
+        revision++;
         view = 'notes';
       }
     });
     writing = writing.filter((w) => w !== id);
+  }
+
+  /** Images or the notes' links to them changed on disk. */
+  async function reload(id: string) {
+    const [saved, pictures] = await Promise.all([
+      invoke<string | null>('meeting_notes', { id }),
+      invoke<MeetingImage[]>('meeting_images', { id }),
+    ]);
+    if (selectedId !== id) return;
+    images = pictures;
+    notes = saved;
+    revision++;
+  }
+
+  async function addImages(add: ((id: string) => Promise<unknown>)[]) {
+    const id = selectedId;
+    if (!id || !add.length) return;
+    await attempt('add the image', async () => {
+      await editor?.flush();
+      try {
+        for (const one of add) await one(id);
+      } finally {
+        await reload(id);
+      }
+    });
+  }
+
+  function addFiles(files: Iterable<Blob>) {
+    return addImages(
+      [...files].map((file) => async (id: string) => {
+        await invoke('meeting_add_image', new Uint8Array(await file.arrayBuffer()), {
+          headers: { 'meeting-id': id },
+        });
+      })
+    );
+  }
+
+  /** Image files dropped on the window, which Tauri hands over as paths. */
+  export function addPaths(paths: string[]) {
+    return addImages(paths.map((path) => (id) => invoke('meeting_add_image_file', { id, path })));
+  }
+
+  /** WebKitGTK leaves a copied screenshot out of the paste event, so ask the clipboard. */
+  async function clipboardImage(): Promise<Blob | null> {
+    try {
+      const image = await readImage();
+      const { width, height } = await image.size();
+      const canvas = Object.assign(document.createElement('canvas'), { width, height });
+      const data = new ImageData(new Uint8ClampedArray(await image.rgba()), width, height);
+      canvas.getContext('2d')!.putImageData(data, 0, 0);
+      return await new Promise((done) => canvas.toBlob(done, 'image/png'));
+    } catch {
+      return null; // No image on the clipboard.
+    }
+  }
+
+  async function onpaste(event: ClipboardEvent) {
+    // The pane stays mounted while another view shows.
+    if (!selectedId || !root.offsetParent) return;
+    const data = event.clipboardData;
+    const files = [...(data?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    if (!files.length && data?.getData('text/plain')) return;
+    event.preventDefault();
+    if (files.length) return addFiles(files);
+    const image = await clipboardImage();
+    if (image) await addFiles([image]);
+  }
+
+  async function chosen(event: Event & { currentTarget: HTMLInputElement }) {
+    const input = event.currentTarget;
+    await addFiles(input.files ?? []);
+    input.value = '';
+  }
+
+  async function deleteImage(image: MeetingImage) {
+    const id = selectedId!;
+    deletingImage = null;
+    await attempt('delete the image', async () => {
+      await editor?.flush();
+      await invoke('meeting_delete_image', { id, name: image.name });
+      await reload(id);
+    });
   }
 
   onMount(() => {
@@ -173,7 +285,9 @@
   });
 </script>
 
-<div class="flex min-h-0 flex-1">
+<svelte:window {onpaste} />
+
+<div class="flex min-h-0 flex-1" bind:this={root}>
   <aside class="border-border flex w-64 flex-none flex-col border-r">
     <div class="border-border space-y-2 border-b p-3">
       <Button
@@ -197,7 +311,14 @@
     />
   </aside>
 
-  <section class="flex min-w-0 flex-1 flex-col">
+  <section class="relative flex min-w-0 flex-1 flex-col">
+    {#if dropping && selected}
+      <div
+        class="border-primary bg-background/90 pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed text-sm"
+      >
+        Drop to add to {selected.title}
+      </div>
+    {/if}
     {#if selected}
       <div class="border-border flex flex-wrap items-center gap-2 border-b p-2">
         <Segmented
@@ -209,9 +330,9 @@
           ]}
           bind:value={view}
         />
-        {#if view === 'notes' && notes}
+        {#if view === 'notes' && notes !== null}
           <Button variant="ghost" size="sm" aria-pressed={raw} onclick={() => (raw = !raw)}>
-            {raw ? 'Rendered' : 'Raw Markdown'}
+            {raw ? 'Formatted' : 'Raw Markdown'}
           </Button>
         {/if}
       </div>
@@ -219,42 +340,55 @@
       <div class="min-h-0 flex-1 overflow-y-auto p-4 text-sm select-text">
         {#if view === 'transcript'}
           <div class="space-y-2" aria-live="polite">
-            {#each segments as segment (`${segment.track}:${segment.start}`)}
-              <p>
-                <span class="text-muted-foreground tabular-nums">{clock(segment.start)}</span>
-                <span class={['font-semibold', segment.track === 'me' && 'text-primary']}>
-                  {segment.track === 'me' ? 'Me' : 'Them'}
-                </span>
-                {segment.text}
-              </p>
-            {:else}
+            {#each timeline as { segment, image } (image?.name ?? `${segment!.track}:${segment!.start}`)}
+              {#if image}
+                <figure class="flex items-start gap-2">
+                  <img class="max-w-sm rounded-md" src={image.src} alt="Added at {clock(image.at)}" />
+                  <Button variant="ghost" size="sm" onclick={() => (deletingImage = image)}>
+                    Remove
+                  </Button>
+                </figure>
+              {:else if segment}
+                <p>
+                  <span class="text-muted-foreground tabular-nums">{clock(segment.start)}</span>
+                  <span class={['font-semibold', segment.track === 'me' && 'text-primary']}>
+                    {segment.track === 'me' ? 'Me' : 'Them'}
+                  </span>
+                  {segment.text}
+                </p>
+              {/if}
+            {/each}
+            {#if !segments.length}
               <p class="text-muted-foreground">
                 {unfinished ? 'Listening… lines appear after each pause.' : 'No speech was heard.'}
               </p>
-            {/each}
+            {/if}
           </div>
-        {:else if !notes}
+        {:else if notes === null}
           <p class="text-muted-foreground">No notes yet. Pick a template below.</p>
         {:else if raw}
           <pre class="font-mono text-xs whitespace-pre-wrap">{notes}</pre>
         {:else}
-          <div class="space-y-1.5">
-            {#each markdownBlocks(notes) as block, i (i)}
-              <svelte:element
-                this={block.kind === 'heading' ? 'h3' : 'p'}
-                class={[
-                  block.kind === 'heading' && 'pt-3 text-base font-semibold',
-                  block.kind === 'item' && 'pl-4 -indent-3',
-                ]}
-              >
-                {#if block.kind === 'item'}<span aria-hidden="true">• </span>{/if}
-                {#each block.runs as run, j (j)}
-                  {#if j % 2}<strong>{run}</strong>{:else}{run}{/if}
-                {/each}
-              </svelte:element>
-            {/each}
-          </div>
+          {#key `${selected.id}:${revision}`}
+            <NotesEditor
+              bind:this={editor}
+              meetingId={selected.id}
+              markdown={notes}
+              {images}
+              editable={!writing.includes(selected.id)}
+              onedit={(id, text) => {
+                if (selectedId === id) notes = text;
+              }}
+            />
+          {/key}
         {/if}
+
+        <label
+          class="border-border text-muted-foreground focus-within:ring-ring mt-4 block cursor-pointer rounded-lg border border-dashed p-3 text-center text-xs focus-within:ring-2"
+        >
+          Add screenshots or slides: drop them here, paste, or click to choose.
+          <input type="file" accept="image/*" multiple class="sr-only" onchange={chosen} />
+        </label>
       </div>
 
       <div class="border-border flex flex-wrap items-center gap-2 border-t p-2">
@@ -267,7 +401,7 @@
         <Button
           size="sm"
           disabled={unfinished || segments.length === 0 || writing.includes(selected.id)}
-          onclick={writeNotes}
+          onclick={() => (notes?.trim() ? (rewriting = true) : writeNotes())}
         >
           {writing.includes(selected.id) ? 'Writing notes…' : notes ? 'Rewrite notes' : 'Write notes'}
         </Button>
@@ -322,6 +456,45 @@
       >
         Open Settings
       </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={rewriting}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Replace these notes?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Rewriting starts again from the transcript. Changes you made to the notes are lost.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        onclick={() => {
+          rewriting = false;
+          void writeNotes();
+        }}
+      >
+        Rewrite
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root
+  bind:open={() => deletingImage !== null, (open) => !open && (deletingImage = null)}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Remove this image?</AlertDialog.Title>
+      <AlertDialog.Description>
+        It is deleted from this meeting and its notes.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={() => deleteImage(deletingImage!)}>Remove</AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
