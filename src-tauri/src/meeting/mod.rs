@@ -3,6 +3,7 @@
 
 mod capture;
 pub mod store;
+mod transcribe;
 
 use std::path::PathBuf;
 
@@ -134,7 +135,16 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn meeting_start() -> Result<Meeting, Error> {
-    tauri_plugin_telemetry::traced("meeting_start", blocking(|| start(None))).await
+    tauri_plugin_telemetry::traced(
+        "meeting_start",
+        blocking(|| {
+            let (tap, chunks) = crossbeam_channel::unbounded();
+            let meeting = start(Some(tap))?;
+            transcribe::spawn(meeting.id.clone(), chunks);
+            Ok(meeting)
+        }),
+    )
+    .await
 }
 
 #[tauri::command]
