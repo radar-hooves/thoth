@@ -61,6 +61,15 @@ const MIGRATIONS: &[Migration] = &[
         name: "add_meeting_folder",
         statements: &["ALTER TABLE meetings ADD COLUMN folder TEXT"],
     },
+    Migration {
+        version: 6,
+        name: "create_meeting_folders",
+        statements: &[
+            "CREATE TABLE meeting_folders (name TEXT PRIMARY KEY)",
+            "INSERT INTO meeting_folders SELECT DISTINCT folder FROM meetings \
+             WHERE folder IS NOT NULL",
+        ],
+    },
 ];
 
 /// Returns the current schema version from the database.
@@ -175,7 +184,7 @@ mod tests {
         let version: i32 = conn
             .query_row("SELECT MAX(version) FROM migrations", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]

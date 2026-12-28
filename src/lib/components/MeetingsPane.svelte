@@ -7,19 +7,16 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
   import { Button } from '@poodle64/ui/button';
-  import { Input } from '@poodle64/ui/input';
   import { Segmented } from '@poodle64/ui/segmented';
+  import MeetingTree from './MeetingTree.svelte';
   import CompactSelect from '../windows/settings/CompactSelect.svelte';
   import {
     addSegment,
-    byFolder,
     clock,
     markdownBlocks,
-    transcriptMarkdown,
     type Meeting,
     type MeetingSegment,
   } from '../utils/meeting';
@@ -38,6 +35,7 @@
   }
 
   let meetings = $state.raw<Meeting[]>([]);
+  let folders = $state.raw<string[]>([]);
   let selectedId = $state<string | null>(null);
   let segments = $state.raw<MeetingSegment[]>([]);
   let notes = $state<string | null>(null);
@@ -52,12 +50,8 @@
   let deleting = $state.raw<Meeting | null>(null);
   let sending = $state.raw<{ id: string; endpoint: string } | null>(null);
 
-  /** The meeting being moved, or the folder being renamed. */
-  let filing = $state.raw<{ meeting: Meeting } | { folder: string } | null>(null);
-  let folderName = $state('');
   let modelProblem = $state<string | null>(null);
 
-  const grouped = $derived(byFolder(meetings));
   const selected = $derived(meetings.find((m) => m.id === selectedId) ?? null);
   const unfinished = $derived(
     !!selected && (selected.id === activeId || transcribing.includes(selected.id))
@@ -94,12 +88,14 @@
 
   async function refresh() {
     await attempt('load meetings', async () => {
-      const [list, status, found] = await Promise.all([
+      const [list, names, status, found] = await Promise.all([
         invoke<Meeting[]>('meeting_list'),
+        invoke<string[]>('meeting_folders'),
         invoke<{ active: string | null; transcribing: string[] }>('meeting_status'),
         invoke<NoteOptions>('meeting_note_options'),
       ]);
       meetings = list;
+      folders = names;
       activeId = status.active;
       transcribing = status.transcribing;
       options = found;
@@ -121,34 +117,6 @@
       }
     });
     busy = false;
-  }
-
-  async function remove() {
-    const id = deleting!.id;
-    deleting = null;
-    await attempt('delete the meeting', async () => {
-      await invoke('meeting_delete', { id });
-      await refresh();
-    });
-  }
-
-  function openFiling(target: NonNullable<typeof filing>) {
-    folderName = 'folder' in target ? target.folder : '';
-    filing = target;
-  }
-
-  /** A null or blank name takes the meeting, or the whole folder, out. */
-  async function file(to: string | null) {
-    const target = filing!;
-    filing = null;
-    await attempt('change the folder', async () => {
-      if ('folder' in target) {
-        await invoke('meeting_rename_folder', { from: target.folder, to });
-      } else {
-        await invoke('meeting_set_folder', { id: target.meeting.id, folder: to });
-      }
-      await refresh();
-    });
   }
 
   /** Asks again each time: the model settings may have changed. */
@@ -180,14 +148,6 @@
     writing = writing.filter((w) => w !== id);
   }
 
-  async function copy() {
-    const text = view === 'notes' ? notes! : transcriptMarkdown(selected!.title, segments);
-    await attempt('copy', async () => {
-      await writeText(text);
-      toast.success('Copied as Markdown');
-    });
-  }
-
   onMount(() => {
     void refresh();
     const listeners = [
@@ -213,27 +173,6 @@
   });
 </script>
 
-{#snippet row(meeting: Meeting)}
-  <li>
-    <button
-      type="button"
-      class={[
-        'hover:bg-muted focus-visible:ring-ring w-full rounded-md px-2 py-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-none',
-        meeting.id === selectedId && 'bg-muted',
-      ]}
-      aria-current={meeting.id === selectedId}
-      onclick={() => select(meeting.id)}
-    >
-      <span class="block truncate">{meeting.title}</span>
-      {#if meeting.id === activeId}
-        <span class="text-destructive text-xs">Recording</span>
-      {:else if transcribing.includes(meeting.id)}
-        <span class="text-muted-foreground text-xs">Transcribing…</span>
-      {/if}
-    </button>
-  </li>
-{/snippet}
-
 <div class="flex min-h-0 flex-1">
   <aside class="border-border flex w-64 flex-none flex-col border-r">
     <div class="border-border space-y-2 border-b p-3">
@@ -247,38 +186,15 @@
       </Button>
       <p class="text-muted-foreground text-xs">Tell others you are recording.</p>
     </div>
-    <div class="min-h-0 flex-1 overflow-y-auto p-1">
-      <ul>
-        {#each grouped.unfiled as meeting (meeting.id)}
-          {@render row(meeting)}
-        {/each}
-      </ul>
-      {#each grouped.folders as folder (folder.name)}
-        <details open>
-          <summary
-            class="text-muted-foreground focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
-          >
-            {folder.name} ({folder.meetings.length})
-          </summary>
-          <ul class="pl-2">
-            {#each folder.meetings as meeting (meeting.id)}
-              {@render row(meeting)}
-            {/each}
-          </ul>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="text-muted-foreground ml-2 text-xs"
-            onclick={() => openFiling({ folder: folder.name })}
-          >
-            Rename folder
-          </Button>
-        </details>
-      {/each}
-      {#if meetings.length === 0}
-        <p class="text-muted-foreground p-2 text-sm">No meetings yet.</p>
-      {/if}
-    </div>
+    <MeetingTree
+      {meetings}
+      {folders}
+      {selectedId}
+      {activeId}
+      {transcribing}
+      onselect={select}
+      onchanged={refresh}
+    />
   </aside>
 
   <section class="flex min-w-0 flex-1 flex-col">
@@ -298,27 +214,6 @@
             {raw ? 'Rendered' : 'Raw Markdown'}
           </Button>
         {/if}
-        <div class="ml-auto flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={view === 'notes' ? !notes : segments.length === 0}
-            onclick={copy}
-          >
-            Copy
-          </Button>
-          <Button variant="outline" size="sm" onclick={() => openFiling({ meeting: selected })}>
-            Move
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={selected.id === activeId}
-            onclick={() => (deleting = selected)}
-          >
-            Delete
-          </Button>
-        </div>
       </div>
 
       <div class="min-h-0 flex-1 overflow-y-auto p-4 text-sm select-text">
@@ -388,21 +283,6 @@
   </section>
 </div>
 
-<AlertDialog.Root bind:open={() => deleting !== null, (open) => !open && (deleting = null)}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Delete this meeting?</AlertDialog.Title>
-      <AlertDialog.Description>
-        {deleting?.title}: its audio, transcript and notes are removed for good.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={remove}>Delete</AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
-
 <AlertDialog.Root bind:open={() => sending !== null, (open) => !open && (sending = null)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
@@ -418,50 +298,6 @@
         Send
       </AlertDialog.Action>
     </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
-
-<AlertDialog.Root bind:open={() => filing !== null, (open) => !open && (filing = null)}>
-  <AlertDialog.Content>
-    <form
-      class="contents"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void file(folderName);
-      }}
-    >
-      <AlertDialog.Header>
-        <AlertDialog.Title>
-          {filing && 'folder' in filing ? 'Rename folder' : 'Move to folder'}
-        </AlertDialog.Title>
-        <AlertDialog.Description>
-          {filing && 'folder' in filing
-            ? 'Using the name of another folder merges the two.'
-            : 'Pick a folder, or type the name of a new one.'}
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      {#if filing && 'meeting' in filing}
-        <div class="flex flex-wrap gap-2">
-          {#each grouped.folders as folder (folder.name)}
-            {#if folder.name !== filing.meeting.folder}
-              <Button variant="secondary" size="sm" onclick={() => file(folder.name)}>
-                {folder.name}
-              </Button>
-            {/if}
-          {/each}
-        </div>
-      {/if}
-      <Input aria-label="Folder name" placeholder="Folder name" bind:value={folderName} />
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel type="button">Cancel</AlertDialog.Cancel>
-        {#if filing && ('folder' in filing || filing.meeting.folder)}
-          <Button variant="outline" onclick={() => file(null)}>
-            {'folder' in filing ? 'Remove folder, keep meetings' : 'Take out of folder'}
-          </Button>
-        {/if}
-        <Button type="submit" disabled={!folderName.trim()}>Save</Button>
-      </AlertDialog.Footer>
-    </form>
   </AlertDialog.Content>
 </AlertDialog.Root>
 

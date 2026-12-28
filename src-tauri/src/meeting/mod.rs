@@ -197,6 +197,34 @@ pub async fn meeting_rename_folder(from: String, to: Option<String>) -> Result<(
     .await
 }
 
+#[tauri::command]
+pub async fn meeting_folders() -> Result<Vec<String>, Error> {
+    blocking(|| store::folders(&*connection().map_err(db_error)?).map_err(db_error)).await
+}
+
+#[tauri::command]
+pub async fn meeting_create_folder(name: String) -> Result<(), Error> {
+    blocking(move || {
+        let Some(name) = folder_name(Some(&name)) else {
+            return Err(Error::Other("A folder needs a name".into()));
+        };
+        store::create_folder(&*connection().map_err(db_error)?, name).map_err(db_error)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn meeting_rename(id: String, title: String) -> Result<(), Error> {
+    blocking(move || {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Error::Other("A meeting needs a name".into()));
+        }
+        store::set_title(&*connection().map_err(db_error)?, &id, title).map_err(db_error)
+    })
+    .await
+}
+
 /// Why notes cannot be written with the configured model, if they cannot.
 #[tauri::command]
 pub async fn meeting_model_problem() -> Result<Option<String>, Error> {

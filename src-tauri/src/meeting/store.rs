@@ -13,7 +13,6 @@ pub struct Meeting {
     pub started_at: String,
     /// `None` while recording, or after a crash.
     pub ended_at: Option<String>,
-    /// A folder exists only while a meeting is in it.
     pub folder: Option<String>,
 }
 
@@ -54,7 +53,25 @@ pub fn set_ended(conn: &Connection, id: &str, at: &str) -> rusqlite::Result<()> 
     Ok(())
 }
 
+/// Folders, including empty ones.
+pub fn folders(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    conn.prepare("SELECT name FROM meeting_folders ORDER BY name COLLATE NOCASE")?
+        .query_map([], |row| row.get(0))?
+        .collect()
+}
+
+pub fn create_folder(conn: &Connection, name: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO meeting_folders (name) VALUES (?1)",
+        [name],
+    )?;
+    Ok(())
+}
+
 pub fn set_folder(conn: &Connection, id: &str, folder: Option<&str>) -> rusqlite::Result<()> {
+    if let Some(name) = folder {
+        create_folder(conn, name)?;
+    }
     conn.execute(
         "UPDATE meetings SET folder = ?2 WHERE id = ?1",
         params![id, folder],
@@ -62,11 +79,27 @@ pub fn set_folder(conn: &Connection, id: &str, folder: Option<&str>) -> rusqlite
     Ok(())
 }
 
-/// Every meeting in `from` moves to `to`; `None` takes them out of folders.
+/// Every meeting in `from` moves to `to`; `None` removes the folder and keeps them.
 pub fn rename_folder(conn: &Connection, from: &str, to: Option<&str>) -> rusqlite::Result<()> {
-    conn.execute(
+    if to == Some(from) {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    if let Some(name) = to {
+        create_folder(&tx, name)?;
+    }
+    tx.execute(
         "UPDATE meetings SET folder = ?2 WHERE folder = ?1",
         params![from, to],
+    )?;
+    tx.execute("DELETE FROM meeting_folders WHERE name = ?1", [from])?;
+    tx.commit()
+}
+
+pub fn set_title(conn: &Connection, id: &str, title: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE meetings SET title = ?2 WHERE id = ?1",
+        params![id, title],
     )?;
     Ok(())
 }
@@ -142,6 +175,12 @@ mod tests {
         assert_eq!(folder(&conn).as_deref(), Some("Clients"));
         rename_folder(&conn, "Clients", None).unwrap();
         assert_eq!(folder(&conn), None);
+        assert!(folders(&conn).unwrap().is_empty());
+        create_folder(&conn, "Empty").unwrap();
+        rename_folder(&conn, "Empty", Some("Empty")).unwrap();
+        assert_eq!(folders(&conn).unwrap(), ["Empty"]);
+        set_title(&conn, "a", "Renamed").unwrap();
+        assert_eq!(get(&conn, "a").unwrap().unwrap().title, "Renamed");
         set_ended(&conn, "a", "2026-01-01T01:00:00Z").unwrap();
         assert!(get(&conn, "a").unwrap().unwrap().ended_at.is_some());
         for (track, start) in [(Track::Them, 2.0), (Track::Me, 1.0)] {

@@ -563,6 +563,9 @@ export const thothMockCommands: CommandMap = {
   meeting_notes: () =>
     '## Summary\n\nAgreed to move the cutover to **Thursday**.\n\n## Actions\n\n- Me: write the rollback script\n- Them: send the sign-off note',
   meeting_model_problem: () => null,
+  meeting_folders: () => [],
+  meeting_create_folder: () => undefined,
+  meeting_rename: () => undefined,
   meeting_set_folder: () => undefined,
   meeting_rename_folder: () => undefined,
   meeting_note_options: () => ({

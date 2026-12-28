@@ -33,15 +33,14 @@ describe('meeting', () => {
       startedAt: '',
       endedAt: null,
     });
-    const { unfiled, folders } = byFolder([
-      meeting('a', 'Work'),
-      meeting('b', null),
-      meeting('c', 'Clients'),
-      meeting('d', 'Work'),
-    ]);
+    const { unfiled, folders } = byFolder(
+      [meeting('a', 'Work'), meeting('b', null), meeting('c', 'Clients'), meeting('d', 'Work')],
+      ['Work', 'Empty']
+    );
     expect(unfiled.map((m) => m.id)).toEqual(['b']);
     expect(folders.map((f) => [f.name, f.meetings.map((m) => m.id)])).toEqual([
       ['Clients', ['c']],
+      ['Empty', []],
       ['Work', ['a', 'd']],
     ]);
   });

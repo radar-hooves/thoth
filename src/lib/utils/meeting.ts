@@ -11,9 +11,12 @@ export interface Folder {
   meetings: Meeting[];
 }
 
-/** Unfiled meetings, then folders by name. Both keep the order given. */
-export function byFolder(meetings: Meeting[]): { unfiled: Meeting[]; folders: Folder[] } {
-  const named = new Map<string, Meeting[]>();
+/** Unfiled meetings, then every folder by name. Meetings keep the order given. */
+export function byFolder(
+  meetings: Meeting[],
+  names: string[]
+): { unfiled: Meeting[]; folders: Folder[] } {
+  const named = new Map<string, Meeting[]>(names.map((name) => [name, []]));
   const unfiled: Meeting[] = [];
   for (const meeting of meetings) {
     if (!meeting.folder) unfiled.push(meeting);
