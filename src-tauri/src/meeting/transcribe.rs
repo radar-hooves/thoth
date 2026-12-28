@@ -19,10 +19,11 @@ const RATE: u64 = SAMPLE_RATE as u64;
 const FRAME: usize = 480;
 /// Audio kept from before the gate opened.
 const PRE_ROLL: usize = 8 * FRAME;
-/// A pause ends a segment only once it is this long, so short bursts merge.
-const MIN_LEN: usize = (RATE * 3 / 2) as usize;
-/// ... unless the pause itself lasts this long.
-const MERGE_GAP: usize = (RATE * 2) as usize;
+/// Silence, after the gate closes, that ends a line. With the gate's own 450 ms
+/// this rides out the pauses inside a sentence.
+const PAUSE: usize = RATE as usize;
+/// A segment this long ends at the next gap, so the transcript keeps moving.
+const LONG: usize = (RATE * 12) as usize;
 // shortcut: cut mid-word after 20 s without a pause; cut at the quietest recent
 // frame if split words show up.
 const MAX_LEN: usize = (RATE * 20) as usize / FRAME * FRAME;
@@ -109,7 +110,7 @@ impl Cutter {
             open.quiet += FRAME;
         }
         let len = open.samples.len();
-        if len >= MAX_LEN || (!speaking && (len >= MIN_LEN || open.quiet >= MERGE_GAP)) {
+        if len >= MAX_LEN || (!speaking && (open.quiet >= PAUSE || len >= LONG)) {
             self.close(out);
         }
     }
@@ -217,7 +218,24 @@ fn is_echo(me: &Segment, them: &[Segment]) -> bool {
             found.map(|i| heard.swap_remove(i)).is_some()
         })
         .count();
-    mine.len() >= 3 && repeated * 10 >= mine.len() * 7
+    // A longer line tolerates more misheard words.
+    let needed = if mine.len() < 5 { 7 } else { 6 };
+    mine.len() >= 3 && repeated * 10 >= mine.len() * needed
+}
+
+/// What Whisper writes for noise that holds no words.
+// shortcut: also drops a line that really was only "Thank you"; use the model's
+// no-speech probability if the transcription API ever exposes it.
+fn is_phantom(text: &str) -> bool {
+    text.split(['.', '!', '?'])
+        .map(|sentence| words(sentence).join(" "))
+        .filter(|sentence| !sentence.is_empty())
+        .all(|sentence| {
+            matches!(
+                sentence.as_str(),
+                "you" | "thank you" | "thank you for watching" | "thanks for watching"
+            )
+        })
 }
 
 fn transcribe(samples: &[i16]) -> anyhow::Result<String> {
@@ -308,7 +326,7 @@ pub fn spawn(meeting_id: String, rx: Receiver<Chunk>) {
                 end: u.end as f64 / RATE as f64,
                 text: transcribe_or_mark(&u.samples),
             };
-            if segment.text.is_empty() {
+            if is_phantom(&segment.text) {
                 continue;
             }
             match segment.track {
@@ -444,6 +462,43 @@ mod tests {
         let later = line(Track::Me, 40.0, "shall we ship the release on Friday");
         assert!(!is_echo(&later, &them));
         assert!(!is_echo(&line(Track::Me, 10.0, "Friday?"), &them));
+    }
+
+    #[test]
+    fn drops_what_whisper_makes_of_noise() {
+        assert!(is_phantom(""));
+        assert!(is_phantom("Thank you."));
+        assert!(is_phantom(" you"));
+        assert!(is_phantom("Thank you. Thank you!"));
+        assert!(!is_phantom("Thank you for joining."));
+        assert!(!is_phantom("Can you?"));
+    }
+
+    #[test]
+    fn a_misheard_echo_is_still_an_echo() {
+        let line = |track, text: &str| Segment {
+            track,
+            start: 28.0,
+            end: 36.0,
+            text: text.into(),
+        };
+        let them = [line(
+            Track::Them,
+            "Copy, paste, resize, reschedule. Never again!",
+        )];
+        let echo = line(Track::Me, "Copy pastry size reschedule. Never again.");
+        assert!(is_echo(&echo, &them));
+    }
+
+    #[test]
+    fn a_breath_does_not_split_a_line() {
+        let gap = vec![0; (RATE * 9 / 10) as usize];
+        let mut splitter = Splitter::new();
+        let clip = &speech()[..(RATE * 3) as usize];
+        let audio = [clip, &gap, clip, &silence(3)].concat();
+        let mut got = feed(&mut splitter, Track::Them, &audio);
+        got.extend(splitter.finish());
+        assert_eq!(got.len(), 1);
     }
 
     /// The worst-case wait for a dictation behind one meeting chunk:

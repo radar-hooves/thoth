@@ -431,6 +431,7 @@
                 pkgs.pipewire          # pw-record (meeting call audio)
                 pkgs.glib.bin          # gsettings (theme detection)
                 pkgs.libcanberra-gtk3  # canberra-gtk-play (sound feedback)
+                pkgs.libnotify         # notify-send (meeting recording notices)
               ]} \
               --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib \
               --set WEBKIT_DISABLE_COMPOSITING_MODE 1
