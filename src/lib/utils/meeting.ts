@@ -3,6 +3,26 @@ export interface Meeting {
   title: string;
   startedAt: string;
   endedAt: string | null;
+  folder: string | null;
+}
+
+export interface Folder {
+  name: string;
+  meetings: Meeting[];
+}
+
+/** Unfiled meetings, then folders by name. Both keep the order given. */
+export function byFolder(meetings: Meeting[]): { unfiled: Meeting[]; folders: Folder[] } {
+  const named = new Map<string, Meeting[]>();
+  const unfiled: Meeting[] = [];
+  for (const meeting of meetings) {
+    if (!meeting.folder) unfiled.push(meeting);
+    else named.set(meeting.folder, [...(named.get(meeting.folder) ?? []), meeting]);
+  }
+  const folders = [...named]
+    .map(([name, inside]) => ({ name, meetings: inside }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { unfiled, folders };
 }
 
 export interface MeetingSegment {

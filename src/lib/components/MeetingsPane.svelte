@@ -11,10 +11,12 @@
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
   import { Button } from '@poodle64/ui/button';
+  import { Input } from '@poodle64/ui/input';
   import { Segmented } from '@poodle64/ui/segmented';
   import CompactSelect from '../windows/settings/CompactSelect.svelte';
   import {
     addSegment,
+    byFolder,
     clock,
     markdownBlocks,
     transcriptMarkdown,
@@ -50,6 +52,12 @@
   let deleting = $state.raw<Meeting | null>(null);
   let sending = $state.raw<{ id: string; endpoint: string } | null>(null);
 
+  /** The meeting being moved, or the folder being renamed. */
+  let filing = $state.raw<{ meeting: Meeting } | { folder: string } | null>(null);
+  let folderName = $state('');
+  let modelProblem = $state<string | null>(null);
+
+  const grouped = $derived(byFolder(meetings));
   const selected = $derived(meetings.find((m) => m.id === selectedId) ?? null);
   const unfinished = $derived(
     !!selected && (selected.id === activeId || transcribing.includes(selected.id))
@@ -124,10 +132,31 @@
     });
   }
 
+  function openFiling(target: NonNullable<typeof filing>) {
+    folderName = 'folder' in target ? target.folder : '';
+    filing = target;
+  }
+
+  /** A null or blank name takes the meeting, or the whole folder, out. */
+  async function file(to: string | null) {
+    const target = filing!;
+    filing = null;
+    await attempt('change the folder', async () => {
+      if ('folder' in target) {
+        await invoke('meeting_rename_folder', { from: target.folder, to });
+      } else {
+        await invoke('meeting_set_folder', { id: target.meeting.id, folder: to });
+      }
+      await refresh();
+    });
+  }
+
   /** Asks again each time: the model settings may have changed. */
   async function writeNotes() {
     const id = selectedId!;
     await attempt('write the notes', async () => {
+      modelProblem = await invoke<string | null>('meeting_model_problem');
+      if (modelProblem) return;
       options = await invoke<NoteOptions>('meeting_note_options');
       if (options.remoteEndpoint) sending = { id, endpoint: options.remoteEndpoint };
       else await generate(id, null);
@@ -184,6 +213,27 @@
   });
 </script>
 
+{#snippet row(meeting: Meeting)}
+  <li>
+    <button
+      type="button"
+      class={[
+        'hover:bg-muted focus-visible:ring-ring w-full rounded-md px-2 py-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-none',
+        meeting.id === selectedId && 'bg-muted',
+      ]}
+      aria-current={meeting.id === selectedId}
+      onclick={() => select(meeting.id)}
+    >
+      <span class="block truncate">{meeting.title}</span>
+      {#if meeting.id === activeId}
+        <span class="text-destructive text-xs">Recording</span>
+      {:else if transcribing.includes(meeting.id)}
+        <span class="text-muted-foreground text-xs">Transcribing…</span>
+      {/if}
+    </button>
+  </li>
+{/snippet}
+
 <div class="flex min-h-0 flex-1">
   <aside class="border-border flex w-64 flex-none flex-col border-r">
     <div class="border-border space-y-2 border-b p-3">
@@ -197,30 +247,38 @@
       </Button>
       <p class="text-muted-foreground text-xs">Tell others you are recording.</p>
     </div>
-    <ul class="min-h-0 flex-1 overflow-y-auto p-1">
-      {#each meetings as meeting (meeting.id)}
-        <li>
-          <button
-            type="button"
-            class={[
-              'hover:bg-muted focus-visible:ring-ring w-full rounded-md px-2 py-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-none',
-              meeting.id === selectedId && 'bg-muted',
-            ]}
-            aria-current={meeting.id === selectedId}
-            onclick={() => select(meeting.id)}
+    <div class="min-h-0 flex-1 overflow-y-auto p-1">
+      <ul>
+        {#each grouped.unfiled as meeting (meeting.id)}
+          {@render row(meeting)}
+        {/each}
+      </ul>
+      {#each grouped.folders as folder (folder.name)}
+        <details open>
+          <summary
+            class="text-muted-foreground focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
           >
-            <span class="block truncate">{meeting.title}</span>
-            {#if meeting.id === activeId}
-              <span class="text-destructive text-xs">Recording</span>
-            {:else if transcribing.includes(meeting.id)}
-              <span class="text-muted-foreground text-xs">Transcribing…</span>
-            {/if}
-          </button>
-        </li>
-      {:else}
-        <li class="text-muted-foreground p-2 text-sm">No meetings yet.</li>
+            {folder.name} ({folder.meetings.length})
+          </summary>
+          <ul class="pl-2">
+            {#each folder.meetings as meeting (meeting.id)}
+              {@render row(meeting)}
+            {/each}
+          </ul>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground ml-2 text-xs"
+            onclick={() => openFiling({ folder: folder.name })}
+          >
+            Rename folder
+          </Button>
+        </details>
       {/each}
-    </ul>
+      {#if meetings.length === 0}
+        <p class="text-muted-foreground p-2 text-sm">No meetings yet.</p>
+      {/if}
+    </div>
   </aside>
 
   <section class="flex min-w-0 flex-1 flex-col">
@@ -248,6 +306,9 @@
             onclick={copy}
           >
             Copy
+          </Button>
+          <Button variant="outline" size="sm" onclick={() => openFiling({ meeting: selected })}>
+            Move
           </Button>
           <Button
             variant="outline"
@@ -355,6 +416,75 @@
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action onclick={() => generate(sending!.id, sending!.endpoint)}>
         Send
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={() => filing !== null, (open) => !open && (filing = null)}>
+  <AlertDialog.Content>
+    <form
+      class="contents"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void file(folderName);
+      }}
+    >
+      <AlertDialog.Header>
+        <AlertDialog.Title>
+          {filing && 'folder' in filing ? 'Rename folder' : 'Move to folder'}
+        </AlertDialog.Title>
+        <AlertDialog.Description>
+          {filing && 'folder' in filing
+            ? 'Using the name of another folder merges the two.'
+            : 'Pick a folder, or type the name of a new one.'}
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      {#if filing && 'meeting' in filing}
+        <div class="flex flex-wrap gap-2">
+          {#each grouped.folders as folder (folder.name)}
+            {#if folder.name !== filing.meeting.folder}
+              <Button variant="secondary" size="sm" onclick={() => file(folder.name)}>
+                {folder.name}
+              </Button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+      <Input aria-label="Folder name" placeholder="Folder name" bind:value={folderName} />
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel type="button">Cancel</AlertDialog.Cancel>
+        {#if filing && ('folder' in filing || filing.meeting.folder)}
+          <Button variant="outline" onclick={() => file(null)}>
+            {'folder' in filing ? 'Remove folder, keep meetings' : 'Take out of folder'}
+          </Button>
+        {/if}
+        <Button type="submit" disabled={!folderName.trim()}>Save</Button>
+      </AlertDialog.Footer>
+    </form>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root
+  bind:open={() => modelProblem !== null, (open) => !open && (modelProblem = null)}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Set up a language model first</AlertDialog.Title>
+      <AlertDialog.Description>
+        {modelProblem} Notes are written by a model you run, for example with Ollama. Choose one in
+        Settings, under Speech. Your transcript is saved either way.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Close</AlertDialog.Cancel>
+      <AlertDialog.Action
+        onclick={() => {
+          modelProblem = null;
+          void invoke('open_settings', { tab: 'speech' });
+        }}
+      >
+        Open Settings
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

@@ -57,6 +57,7 @@ pub fn start(tap: Option<Tap>) -> Result<Meeting, Error> {
         ),
         started_at: now.to_rfc3339(),
         ended_at: None,
+        folder: None,
     };
     let dir = audio_dir(&meeting.id);
     std::fs::create_dir_all(&dir)
@@ -171,6 +172,35 @@ pub async fn meeting_get(id: String) -> Result<MeetingDetail, Error> {
         Ok(MeetingDetail { meeting, segments })
     })
     .await
+}
+
+/// A blank name means no folder.
+fn folder_name(name: Option<&str>) -> Option<&str> {
+    name.map(str::trim).filter(|n| !n.is_empty())
+}
+
+#[tauri::command]
+pub async fn meeting_set_folder(id: String, folder: Option<String>) -> Result<(), Error> {
+    blocking(move || {
+        let conn = connection().map_err(db_error)?;
+        store::set_folder(&conn, &id, folder_name(folder.as_deref())).map_err(db_error)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn meeting_rename_folder(from: String, to: Option<String>) -> Result<(), Error> {
+    blocking(move || {
+        let conn = connection().map_err(db_error)?;
+        store::rename_folder(&conn, &from, folder_name(to.as_deref())).map_err(db_error)
+    })
+    .await
+}
+
+/// Why notes cannot be written with the configured model, if they cannot.
+#[tauri::command]
+pub async fn meeting_model_problem() -> Result<Option<String>, Error> {
+    Ok(notes::model_problem(&crate::config::get_config()?.enhancement).await)
 }
 
 /// What a window needs to pick up where the app is.

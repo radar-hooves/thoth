@@ -13,6 +13,8 @@ pub struct Meeting {
     pub started_at: String,
     /// `None` while recording, or after a crash.
     pub ended_at: Option<String>,
+    /// A folder exists only while a meeting is in it.
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -24,7 +26,7 @@ pub struct Segment {
     pub text: String,
 }
 
-const SELECT: &str = "SELECT id, title, started_at, ended_at FROM meetings";
+const SELECT: &str = "SELECT id, title, started_at, ended_at, folder FROM meetings";
 
 fn meeting(row: &Row) -> rusqlite::Result<Meeting> {
     Ok(Meeting {
@@ -32,6 +34,7 @@ fn meeting(row: &Row) -> rusqlite::Result<Meeting> {
         title: row.get(1)?,
         started_at: row.get(2)?,
         ended_at: row.get(3)?,
+        folder: row.get(4)?,
     })
 }
 
@@ -47,6 +50,23 @@ pub fn set_ended(conn: &Connection, id: &str, at: &str) -> rusqlite::Result<()> 
     conn.execute(
         "UPDATE meetings SET ended_at = ?2 WHERE id = ?1",
         params![id, at],
+    )?;
+    Ok(())
+}
+
+pub fn set_folder(conn: &Connection, id: &str, folder: Option<&str>) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE meetings SET folder = ?2 WHERE id = ?1",
+        params![id, folder],
+    )?;
+    Ok(())
+}
+
+/// Every meeting in `from` moves to `to`; `None` takes them out of folders.
+pub fn rename_folder(conn: &Connection, from: &str, to: Option<&str>) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE meetings SET folder = ?2 WHERE folder = ?1",
+        params![from, to],
     )?;
     Ok(())
 }
@@ -113,8 +133,15 @@ mod tests {
             title: "t".into(),
             started_at: "2026-01-01T00:00:00Z".into(),
             ended_at: None,
+            folder: None,
         };
         insert(&conn, &m).unwrap();
+        let folder = |conn: &Connection| get(conn, "a").unwrap().unwrap().folder;
+        set_folder(&conn, "a", Some("Work")).unwrap();
+        rename_folder(&conn, "Work", Some("Clients")).unwrap();
+        assert_eq!(folder(&conn).as_deref(), Some("Clients"));
+        rename_folder(&conn, "Clients", None).unwrap();
+        assert_eq!(folder(&conn), None);
         set_ended(&conn, "a", "2026-01-01T01:00:00Z").unwrap();
         assert!(get(&conn, "a").unwrap().unwrap().ended_at.is_some());
         for (track, start) in [(Track::Them, 2.0), (Track::Me, 1.0)] {

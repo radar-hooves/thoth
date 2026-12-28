@@ -369,6 +369,7 @@ const MOCK_MEETING = {
   title: 'Meeting 2026-01-12 10:00',
   startedAt: '2026-01-12T00:00:00Z',
   endedAt: '2026-01-12T00:30:00Z',
+  folder: null,
 };
 
 const MOCK_SEGMENTS = [
@@ -561,6 +562,9 @@ export const thothMockCommands: CommandMap = {
   meeting_get: () => ({ ...MOCK_MEETING, segments: MOCK_SEGMENTS }),
   meeting_notes: () =>
     '## Summary\n\nAgreed to move the cutover to **Thursday**.\n\n## Actions\n\n- Me: write the rollback script\n- Them: send the sign-off note',
+  meeting_model_problem: () => null,
+  meeting_set_folder: () => undefined,
+  meeting_rename_folder: () => undefined,
   meeting_note_options: () => ({
     templates: ['Standard meeting', 'Stand-up', '1:1'],
     templatesDir: '/Users/dev/.thoth/meeting-templates',

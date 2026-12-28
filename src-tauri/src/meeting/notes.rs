@@ -22,6 +22,8 @@ const BUILTIN: [(&str, &str); 3] = [
 const TIMEOUT_SECS: u64 = 600;
 /// Transcript sent in one request, about 4,000 tokens.
 const CHUNK_CHARS: usize = 12_000;
+/// Listing models is quick or it is not going to happen.
+const PROBE_SECS: u64 = 5;
 const PART_TOKENS: usize = 1024;
 const NOTES_TOKENS: usize = 2048;
 
@@ -87,6 +89,37 @@ pub fn remote_endpoint(config: &EnhancementConfig) -> Option<String> {
     } else {
         (!local).then(|| url.to_string())
     }
+}
+
+pub async fn model_problem(config: &EnhancementConfig) -> Option<String> {
+    if config.model.trim().is_empty() {
+        return Some("No language model is chosen.".into());
+    }
+    let url = endpoint(config);
+    let listed = if config.backend == "openai_compat" {
+        match OpenAiCompatClient::new(url.to_string(), config.api_key.clone()) {
+            Ok(client) => client.list_models().await.ok(),
+            Err(_) => None,
+        }
+    } else {
+        OllamaClient::with_config(url, PROBE_SECS)
+            .list_models()
+            .await
+            .ok()
+    };
+    match listed {
+        None => Some(format!("No language model server answered at {url}.")),
+        // Only Ollama's list is known to name every model it can run.
+        Some(names) if config.backend != "openai_compat" && !installed(&names, &config.model) => {
+            Some(format!("The model {} is not installed.", config.model))
+        }
+        Some(_) => None,
+    }
+}
+
+fn installed(names: &[String], model: &str) -> bool {
+    let latest = format!("{model}:latest");
+    names.iter().any(|n| n == model || *n == latest)
 }
 
 async fn ask(config: &EnhancementConfig, prompt: &str, max_tokens: usize) -> Result<String, Error> {
@@ -187,6 +220,14 @@ pub async fn generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_untagged_model_name_means_latest() {
+        let names = ["gemma4:latest".to_string(), "llama3.2:3b".to_string()];
+        assert!(installed(&names, "gemma4"));
+        assert!(installed(&names, "llama3.2:3b"));
+        assert!(!installed(&names, "llama3.2"));
+    }
 
     #[test]
     fn warns_unless_the_endpoint_is_this_computer() {

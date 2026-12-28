@@ -56,6 +56,11 @@ const MIGRATIONS: &[Migration] = &[
             CREATE_MEETING_SEGMENTS_INDEX,
         ],
     },
+    Migration {
+        version: 5,
+        name: "add_meeting_folder",
+        statements: &["ALTER TABLE meetings ADD COLUMN folder TEXT"],
+    },
 ];
 
 /// Returns the current schema version from the database.
@@ -170,7 +175,7 @@ mod tests {
         let version: i32 = conn
             .query_row("SELECT MAX(version) FROM migrations", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
     }
 
     #[test]
