@@ -25,7 +25,8 @@
     | 'toggleRecordingAlt'
     | 'openHistory'
     | 'copyLast'
-    | 'toggleEnhancement';
+    | 'toggleEnhancement'
+    | 'cancelRecording';
 
   const isMac = /Mac/.test(navigator.userAgent);
   /** Only Linux detects calls, so only there does recording start by itself. */
@@ -171,6 +172,22 @@
     <span class="text-muted-foreground ms-2 text-xs">Toggle AI</span>
     {@render key('toggleEnhancement', 'Toggle AI shortcut')}
   </SettingsRow>
+  <SettingsRow label="Cancel recording" description="Throws the recording away without pasting">
+    {@render key('cancelRecording', 'Cancel recording shortcut')}
+  </SettingsRow>
+  <SettingsRow
+    label="Command-line control"
+    description="Allows thoth start, stop, toggle and cancel from a terminal or window manager"
+  >
+    <Switch
+      aria-label="Command-line control"
+      checked={configStore.config.integrations.cliControl}
+      onCheckedChange={async (on) => {
+        configStore.updateIntegrations('cliControl', on);
+        await configStore.save();
+      }}
+    />
+  </SettingsRow>
 </SettingsGroup>
 
 <SettingsGroup title="Behaviour & feedback">
@@ -220,6 +237,19 @@
       checked={soundStore.isEnabled}
       disabled={soundStore.isLoading}
       onCheckedChange={(on) => soundStore.setEnabled(on)}
+    />
+  </SettingsRow>
+  <SettingsRow
+    label="Fade other audio"
+    description="Turns the computer's sound down while you dictate, then back up"
+  >
+    <Switch
+      aria-label="Fade other audio"
+      checked={configStore.config.audio.fadeWhileRecording}
+      onCheckedChange={async (on) => {
+        configStore.updateAudio('fadeWhileRecording', on);
+        await configStore.save();
+      }}
     />
   </SettingsRow>
   <SettingsRow label="Floating indicator">

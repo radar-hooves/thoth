@@ -84,6 +84,10 @@ pub fn start(tap: Option<Tap>) -> Result<Meeting, Error> {
 
 /// Stop the meeting in progress, finalising its files. `None` if there is none,
 /// so it is safe to call on exit and when the toggle goes off.
+pub fn is_active() -> bool {
+    ACTIVE.lock().is_some()
+}
+
 pub fn stop() -> Result<Option<Meeting>, Error> {
     let mut active = ACTIVE.lock();
     let Some((id, recording)) = active.take() else {

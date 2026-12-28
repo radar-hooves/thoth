@@ -3,10 +3,12 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getVersion, setTheme } from '@tauri-apps/api/app';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
   import { toast } from 'svelte-sonner';
   import { checkForUpdate, downloadAndInstall, getUpdaterState } from '@poodle64/ui/updater';
+  import * as AlertDialog from '@poodle64/ui/alert-dialog';
   import { Button } from '@poodle64/ui/button';
   import { Segmented } from '@poodle64/ui/segmented';
   import { SettingsGroup } from '@poodle64/ui/settings-window';
@@ -17,7 +19,9 @@
   import WhatsNewDialog from '../../components/WhatsNewDialog.svelte';
   import { configStore, type Appearance } from '../../stores/config.svelte';
   import { modelsStore } from '../../stores/models.svelte';
+  import CompactSelect from './CompactSelect.svelte';
   import { applyWindowDecorations } from './decorations';
+  import { applyUiScale } from './ui-scale';
 
   const isLinux = /Linux/.test(navigator.userAgent);
   const APPEARANCES: { value: Appearance; label: string }[] = [
@@ -72,6 +76,53 @@
     }
   }
 
+  const SCALES = [80, 90, 100, 110, 120].map((n) => ({ value: String(n), label: `${n}%` }));
+
+  async function setUiScale(percent: number) {
+    try {
+      await applyUiScale(percent, [getCurrentWebview(), await WebviewWindow.getByLabel('history')]);
+      configStore.updateGeneral('uiScale', percent);
+      await configStore.save();
+    } catch (error) {
+      toast.error('Failed to change the interface size', { description: String(error) });
+    }
+  }
+
+  /** Minutes; a value set by hand in config.json is listed too. */
+  const ages = $derived.by(() => {
+    const named = [
+      [0, 'Never'],
+      [15, '15 minutes'],
+      [60, '1 hour'],
+      [1440, '1 day'],
+      [10080, '7 days'],
+      [43200, '30 days'],
+      [129600, '90 days'],
+    ] as const;
+    const current = configStore.general.historyMaxAgeMinutes;
+    const options = named.map(([n, label]) => ({ value: String(n), label: String(label) }));
+    if (!named.some(([n]) => n === current)) {
+      options.push({ value: String(current), label: `${current} minutes` });
+    }
+    return options;
+  });
+
+  /** A shorter age waiting for the user to accept what it deletes. */
+  let pendingAge = $state<number | null>(null);
+
+  async function setMaxAge(minutes: number) {
+    pendingAge = null;
+    configStore.updateGeneral('historyMaxAgeMinutes', minutes);
+    await configStore.save();
+  }
+
+  function chooseMaxAge(minutes: number) {
+    const current = configStore.general.historyMaxAgeMinutes;
+    const deletesMore = minutes > 0 && (current === 0 || minutes < current);
+    if (deletesMore) pendingAge = minutes;
+    else void setMaxAge(minutes);
+  }
+
   async function setDecorations(on: boolean) {
     try {
       await applyWindowDecorations(on, [
@@ -119,6 +170,15 @@
       bind:value={() => configStore.general.appearance, (value) => void setAppearance(value)}
     />
   </SettingsRow>
+  <SettingsRow label="Interface size" controlId="ui-scale">
+    <CompactSelect
+      id="ui-scale"
+      label="Interface size"
+      value={String(configStore.general.uiScale)}
+      options={SCALES}
+      onchange={(value) => void setUiScale(Number(value))}
+    />
+  </SettingsRow>
   {#if isLinux}
     <SettingsRow label="Window decorations" controlId="decorations">
       <Switch
@@ -162,7 +222,45 @@
   </SettingsRow>
 </SettingsGroup>
 
+<SettingsGroup title="Privacy">
+  <SettingsRow
+    label="Delete history after"
+    description="Removes dictation text and audio for good, checked each minute"
+    controlId="history-age"
+  >
+    <!-- Remounted after the dialog, so a cancelled choice does not stay showing. -->
+    {#key pendingAge === null}
+      <CompactSelect
+        id="history-age"
+        label="Delete history after"
+        value={String(configStore.general.historyMaxAgeMinutes)}
+        options={ages}
+        onchange={(value) => chooseMaxAge(Number(value))}
+      />
+    {/key}
+  </SettingsRow>
+</SettingsGroup>
+
 <StoragePane bind:this={storage} />
+
+<AlertDialog.Root
+  bind:open={() => pendingAge !== null, (open) => !open && (pendingAge = null)}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete old history?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Dictations older than {ages.find((a) => a.value === String(pendingAge))?.label}, including
+        their audio and anything in the Trash, are deleted within a minute and cannot be recovered.
+        Statistics will no longer count them. Meetings are not affected.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={() => setMaxAge(pendingAge!)}>Delete</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
 
 <IntegrationsSettings
   onreset={() => {

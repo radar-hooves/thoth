@@ -31,7 +31,7 @@
         Number(b.selected) - Number(a.selected) ||
         Number(b.recommended) - Number(a.recommended) ||
         Number(b.downloaded) - Number(a.downloaded) ||
-        a.name.localeCompare(b.name)
+        a.size_mb - b.size_mb
     )
   );
   const busy = $derived(modelsStore.isDownloading || modelsStore.initialisingId !== null);
@@ -55,7 +55,7 @@
     }
     if (!model.backend_available) {
       if (model.model_type === 'fluidaudio_coreml') return 'Requires macOS with Apple Silicon.';
-      if (model.model_type === 'nemo_transducer') return 'Requires the Parakeet backend.';
+      if (model.model_type !== 'whisper_ggml') return 'Requires the Parakeet backend.';
       return 'Backend not available in this build.';
     }
     const size =

@@ -24,6 +24,8 @@
   import SpeechTab from './settings/SpeechTab.svelte';
   import WordsTab from './settings/WordsTab.svelte';
   import AppTab from './settings/AppTab.svelte';
+  import { applyUiScale } from './settings/ui-scale';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
 
   const tabs: SettingsTab[] = [
     { id: 'recording', label: 'Recording', icon: Mic, content: RecordingTab },
@@ -44,6 +46,8 @@
       stopModels = await modelsStore.start();
       await settingsStore.initialise();
       ready = true;
+      // This window may be created after the setting was chosen.
+      await applyUiScale(configStore.general.uiScale, [getCurrentWebview()]);
       if (isLinux) {
         await applyWindowDecorations(configStore.general.windowDecorations, [
           getCurrentWindow(),

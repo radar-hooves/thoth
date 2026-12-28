@@ -35,6 +35,9 @@ pub struct IntegrationsConfig {
     /// Whether the MCP server is enabled
     #[serde(alias = "mcpEnabled")]
     pub mcp_enabled: bool,
+    /// Whether `thoth start|stop|toggle|cancel` may drive the running app
+    #[serde(alias = "cliControl")]
+    pub cli_control: bool,
 }
 
 fn default_api_port() -> u16 {
@@ -51,6 +54,7 @@ impl Default for IntegrationsConfig {
             api_enabled: true,
             api_port: default_api_port(),
             mcp_enabled: true,
+            cli_control: false,
         }
     }
 }
@@ -170,6 +174,8 @@ pub struct AudioConfig {
     /// behaviour); the mic indicator only shows levels during active recording.
     #[serde(default = "default_true")]
     pub warm_stream: bool,
+    /// Fade the computer's sound out while dictating
+    pub fade_while_recording: bool,
 }
 
 impl Default for AudioConfig {
@@ -180,6 +186,7 @@ impl Default for AudioConfig {
             play_sounds: true,
             sound_volume: default_sound_volume(),
             warm_stream: true,
+            fade_while_recording: false,
         }
     }
 }
@@ -368,6 +375,8 @@ pub struct ShortcutConfig {
     pub toggle_enhancement: Option<String>,
     /// Show the History window
     pub open_history: Option<String>,
+    /// Throw the current recording away (unbound by default)
+    pub cancel_recording: Option<String>,
     /// How a recording ends: on a second press, or by itself on silence.
     pub recording_mode: RecordingMode,
     /// Seconds of silence that end a hands-free recording.
@@ -415,6 +424,7 @@ impl Default for ShortcutConfig {
             copy_last: Some("F14".to_string()),
             toggle_enhancement: None,
             open_history: Some("CommandOrControl+Shift+H".to_string()),
+            cancel_recording: None,
             recording_mode: RecordingMode::default(),
             hands_free_silence_secs: default_hands_free_silence_secs(),
         }
@@ -531,6 +541,10 @@ pub struct GeneralConfig {
     #[serde(default = "default_true")]
     pub window_decorations: bool,
     pub appearance: Appearance,
+    /// Size of the History and Settings windows' contents, as a percentage.
+    pub ui_scale: u16,
+    /// Delete history, text and audio, once it is this old. 0 keeps it.
+    pub history_max_age_minutes: u64,
     /// App version recorded on the most recent run.
     ///
     /// `None` only on a genuinely fresh install, which is how the first launch
@@ -558,6 +572,8 @@ impl Default for GeneralConfig {
             indicator_style: IndicatorStyle::default(),
             window_decorations: true,
             appearance: Appearance::default(),
+            ui_scale: 100,
+            history_max_age_minutes: 0,
             last_run_version: None,
             whats_new_seen_version: None,
         }
@@ -1465,6 +1481,7 @@ mod tests {
         let config = Config {
             version: CURRENT_VERSION,
             audio: AudioConfig {
+                fade_while_recording: false,
                 device_id: Some("test-device".to_string()),
                 sample_rate: 44100,
                 play_sounds: false,
@@ -1487,6 +1504,7 @@ mod tests {
                 model_idle_unload_secs: Some(900),
             },
             shortcuts: ShortcutConfig {
+                cancel_recording: None,
                 toggle_recording: "F12".to_string(),
                 toggle_recording_alt: None,
                 copy_last: None,
@@ -1505,12 +1523,14 @@ mod tests {
                 api_key: Some("sk-test".to_string()),
             },
             general: GeneralConfig {
+                history_max_age_minutes: 0,
                 show_in_dock: true,
                 check_for_updates: true,
                 show_recording_indicator: true,
                 indicator_style: IndicatorStyle::CursorDot,
                 window_decorations: true,
                 appearance: Appearance::Light,
+                ui_scale: 90,
                 last_run_version: None,
                 whats_new_seen_version: Some("2026.6.6".to_string()),
             },
@@ -1587,6 +1607,7 @@ mod tests {
     #[test]
     fn test_audio_config_custom_values() {
         let audio = AudioConfig {
+            fade_while_recording: false,
             device_id: Some("custom-mic".to_string()),
             sample_rate: 48000,
             play_sounds: false,
@@ -2067,6 +2088,7 @@ mod tests {
         Config {
             version: CURRENT_VERSION,
             audio: AudioConfig {
+                fade_while_recording: true,
                 device_id: Some("mic-7".into()),
                 sample_rate: 48000,
                 play_sounds: false,
@@ -2089,6 +2111,7 @@ mod tests {
                 model_idle_unload_secs: Some(120),
             },
             shortcuts: ShortcutConfig {
+                cancel_recording: None,
                 toggle_recording: "F9".into(),
                 toggle_recording_alt: Some("F10".into()),
                 copy_last: Some("F11".into()),
@@ -2107,12 +2130,14 @@ mod tests {
                 api_key: Some("k".into()),
             },
             general: GeneralConfig {
+                history_max_age_minutes: 60,
                 show_in_dock: true,
                 check_for_updates: false,
                 show_recording_indicator: false,
                 indicator_style: IndicatorStyle::Pill,
                 window_decorations: false,
                 appearance: Appearance::System,
+                ui_scale: 100,
                 last_run_version: Some("1.2.3".into()),
                 whats_new_seen_version: Some("1.2.2".into()),
             },
@@ -2120,6 +2145,7 @@ mod tests {
                 position: RecorderPosition::BottomLeft,
             },
             integrations: IntegrationsConfig {
+                cli_control: true,
                 api_enabled: false,
                 api_port: 9999,
                 mcp_enabled: false,

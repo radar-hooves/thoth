@@ -338,7 +338,9 @@ fn fluidaudio_cache_present() -> bool {
 pub fn is_backend_available(model_type: &str) -> bool {
     match model_type {
         "whisper_ggml" => true,
-        "nemo_transducer" | "nemo_streaming_transducer" => cfg!(feature = "parakeet"),
+        "nemo_transducer" | "nemo_streaming_transducer" | "nemo_ctc" | "moonshine" | "canary" => {
+            cfg!(feature = "parakeet")
+        }
         "fluidaudio_coreml" => cfg!(all(target_os = "macos", feature = "fluidaudio")),
         _ => false,
     }
@@ -390,7 +392,7 @@ pub fn accelerator_label(model_type: &str) -> String {
         // parakeet-cuda links a CUDA-enabled sherpa-onnx; the recognizer requests
         // the CUDA provider and falls back to CPU if the EP is missing at runtime,
         // which is why this says CUDA rather than promising it.
-        "nemo_transducer" => {
+        "nemo_transducer" | "nemo_ctc" | "moonshine" | "canary" => {
             if cfg!(feature = "parakeet-cuda") {
                 "Sherpa-ONNX (CUDA)".to_string()
             } else {
@@ -691,8 +693,8 @@ mod tests {
     #[test]
     fn test_fallback_manifest() {
         let manifest = get_fallback_manifest();
-        assert_eq!(manifest.version, 11);
-        assert_eq!(manifest.models.len(), 7);
+        assert_eq!(manifest.version, 12);
+        assert_eq!(manifest.models.len(), 25);
 
         // FluidAudio is the recommended model
         let recommended = manifest.models.iter().find(|m| m.recommended);
@@ -711,7 +713,7 @@ mod tests {
             .iter()
             .filter(|m| m.model_type == "nemo_transducer")
             .collect();
-        assert_eq!(parakeet_models.len(), 2);
+        assert_eq!(parakeet_models.len(), 3);
         assert!(
             parakeet_models
                 .iter()
@@ -722,6 +724,22 @@ mod tests {
                 .iter()
                 .any(|m| m.id == "parakeet-tdt-0.6b-v3-int8")
         );
+    }
+
+    #[test]
+    fn every_downloadable_model_is_well_formed() {
+        let mut ids = std::collections::HashSet::new();
+        for m in get_fallback_manifest().models {
+            assert!(ids.insert(m.id.clone()), "duplicate id {}", m.id);
+            assert!(!m.required_files.is_empty(), "{}", m.id);
+            if m.model_type != "fluidaudio_coreml" {
+                assert!(m.download_url.starts_with("https://"), "{}", m.id);
+                assert!(m.download_size > 0, "{}", m.id);
+            }
+            if let Some(sha) = &m.sha256 {
+                assert_eq!(sha.len(), 64, "{}", m.id);
+            }
+        }
     }
 
     #[test]

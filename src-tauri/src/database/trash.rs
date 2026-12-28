@@ -571,6 +571,49 @@ pub(crate) fn list_trash_with_conn(conn: &Connection) -> Result<Vec<TrashEntry>,
     Ok(entries)
 }
 
+/// Permanently remove history made before `cutoff` (RFC 3339), trash included,
+/// with its audio. For the user's "delete history after" setting.
+pub(crate) fn delete_older_than(conn: &mut Connection, cutoff: &str) -> Result<u32, DatabaseError> {
+    let ids = |conn: &Connection, sql: &str| -> Result<Vec<String>, DatabaseError> {
+        let mut stmt = conn.prepare(sql)?;
+        let ids = stmt
+            .query_map(params![cutoff], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
+    };
+    let live = ids(conn, "SELECT id FROM transcriptions WHERE created_at < ?1")?;
+    quarantine_recordings_with_conn(conn, &live)?;
+    let trashed = ids(conn, "SELECT id FROM trash WHERE created_at < ?1")?;
+    purge_trash_with_conn(conn, Some(&trashed))
+}
+
+/// Apply "delete history after" at startup and then each minute. Calls
+/// `changed` when something went.
+pub fn start_history_expiry(changed: impl Fn() + Send + 'static) {
+    std::thread::spawn(move || {
+        loop {
+            let minutes =
+                crate::config::get_config().map_or(0, |c| c.general.history_max_age_minutes);
+            if let Some(age) = i64::try_from(minutes)
+                .ok()
+                .filter(|m| *m > 0)
+                .and_then(chrono::Duration::try_minutes)
+            {
+                let cutoff = (Utc::now() - age).to_rfc3339();
+                match super::connection().and_then(|mut c| delete_older_than(&mut c, &cutoff)) {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        tracing::info!("Deleted {n} expired history entries");
+                        changed();
+                    }
+                    Err(e) => tracing::warn!("Failed to delete expired history: {e}"),
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+    });
+}
+
 /// Remove trash entries whose `deleted_at` is older than `TRASH_RETENTION_DAYS`.
 ///
 /// Called from `initialise_database` after migrations.
@@ -936,6 +979,43 @@ mod tests {
     // -------------------------------------------------------------------------
     // Auto-purge respects the retention cutoff
     // -------------------------------------------------------------------------
+
+    #[serial_test::serial]
+    #[test]
+    fn history_expiry_removes_only_what_is_old_enough() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // SAFETY: `#[serial]` guarantees no other test in this binary modifies
+        // THOTH_DATA_DIR concurrently, making the mutation race-free.
+        unsafe { std::env::set_var("THOTH_DATA_DIR", dir.path()) };
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::database::migrations::run_migrations(&mut conn).unwrap();
+        for (id, made) in [
+            ("old", "2020-01-01T00:00:00+00:00"),
+            ("old-trashed", "2020-01-02T00:00:00+00:00"),
+            ("new", "2030-01-01T00:00:00+00:00"),
+        ] {
+            conn.execute(
+                "INSERT INTO transcriptions (id, text, created_at, is_enhanced) VALUES (?1, 'x', ?2, 0)",
+                params![id, made],
+            )
+            .unwrap();
+        }
+        quarantine_recordings_with_conn(&mut conn, &["old-trashed".to_string()]).unwrap();
+
+        assert_eq!(
+            delete_older_than(&mut conn, "2025-01-01T00:00:00+00:00").unwrap(),
+            2
+        );
+        let left: String = conn
+            .query_row(
+                "SELECT group_concat(id) FROM (SELECT id FROM transcriptions UNION ALL SELECT id FROM trash)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, "new");
+        unsafe { std::env::remove_var("THOTH_DATA_DIR") };
+    }
 
     #[serial_test::serial]
     #[test]

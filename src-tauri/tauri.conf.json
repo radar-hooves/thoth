@@ -105,6 +105,7 @@
 					"wtype",
 					"pipewire-bin",
 					"libnotify-bin",
+					"wireplumber",
 					"xdg-utils",
 					"libayatana-appindicator3-1"
 				],
