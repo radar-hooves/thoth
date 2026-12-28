@@ -364,6 +364,18 @@ const MOCK_INSIGHTS_DATA = {
   },
 };
 
+const MOCK_MEETING = {
+  id: 'm1',
+  title: 'Meeting 2026-01-12 10:00',
+  startedAt: '2026-01-12T00:00:00Z',
+  endedAt: '2026-01-12T00:30:00Z',
+};
+
+const MOCK_SEGMENTS = [
+  { track: 'them', start: 2, end: 8, text: 'Can we move the schema cutover to Thursday?' },
+  { track: 'me', start: 9, end: 14, text: 'Yes, once the rollback script is verified.' },
+];
+
 // ---------------------------------------------------------------------------
 // Command map
 // ---------------------------------------------------------------------------
@@ -542,6 +554,18 @@ export const thothMockCommands: CommandMap = {
   report_key_event: () => undefined,
   start_audio_preview: () => undefined,
   stop_audio_preview: () => undefined,
+
+  // -- Meetings (set MOCK_CONFIG.meetings.enabled to see the tab) --
+  meeting_list: () => [MOCK_MEETING],
+  meeting_status: () => ({ active: null, transcribing: [] }),
+  meeting_get: () => ({ ...MOCK_MEETING, segments: MOCK_SEGMENTS }),
+  meeting_notes: () =>
+    '## Summary\n\nAgreed to move the cutover to **Thursday**.\n\n## Actions\n\n- Me: write the rollback script\n- Them: send the sign-off note',
+  meeting_note_options: () => ({
+    templates: ['Standard meeting', 'Stand-up', '1:1'],
+    templatesDir: '/Users/dev/.thoth/meeting-templates',
+    remoteEndpoint: null,
+  }),
 
   // -- Integrations (Local Control API + MCP server) --
   get_integrations_status: () => ({
