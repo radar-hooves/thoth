@@ -283,7 +283,12 @@
             echo "GPU Acceleration (Linux):"
             echo "  --features vulkan   - Cross-platform (Whisper)"
             echo "  nix develop .#cuda  - NVIDIA CUDA (Whisper --features cuda, GPU Parakeet)"
-          '') + bindgenHook + darwinSwiftLinkHook;
+          '') + bindgenHook + darwinSwiftLinkHook + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+
+            # Without the GSettings schemas GTK reports a font DPI of -1 and
+            # WebKit lays every window out at -96x.
+            export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          '';
         } // pkgs.lib.optionalAttrs gpuParakeet {
           # Make sherpa-onnx-sys link the CUDA libs instead of downloading CPU ones.
           SHERPA_ONNX_LIB_DIR = "${sherpaOnnxCuda}/lib";
