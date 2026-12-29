@@ -63,8 +63,8 @@ pub struct PipelineConfig {
     pub cleanup_punctuation: bool,
     /// Whether to capitalise the first word of each sentence
     pub sentence_case: bool,
-    /// Whether to convert spoken formatting commands ("new paragraph" / "new
-    /// line") into line breaks
+    /// Whether to apply spoken commands: "new paragraph" / "new line" become
+    /// line breaks and "scratch that" drops the sentence before it
     pub voice_formatting_commands: bool,
     /// Whether the dictation cleanup stage runs
     pub dictation_cleanup: bool,
@@ -1057,7 +1057,11 @@ async fn run_transcription_pipeline(
     let mut enhancement_model_name: Option<String> = None;
     let mut enhancement_duration_seconds: Option<f64> = None;
 
-    let is_enhanced = if config.enhancement_enabled && !config.enhancement_model.is_empty() {
+    // Blank means everything was scratched: there is nothing to enhance.
+    let is_enhanced = if config.enhancement_enabled
+        && !config.enhancement_model.is_empty()
+        && !text.trim().is_empty()
+    {
         emit_progress(app, PipelineState::Enhancing, "Enhancing with AI...");
 
         let enhancement_start = std::time::Instant::now();
@@ -1173,182 +1177,166 @@ async fn process_audio(
     // 4. Output (clipboard/paste)
     // The filtered text already carries any spoken-command line breaks (applied
     // in OutputFilter so history and the pasted text stay consistent).
-    let mut output_text = output.text.clone();
-
-    // Ensure consecutive transcriptions don't run together when inserted at
-    // the cursor. Add a sentence-ending period if the text has no trailing
-    // punctuation, then always ensure there is a trailing space so that the
-    // next paste doesn't glue directly onto this one.
-    //
-    // Examples:
-    //   "Hello world"  → "Hello world. "
-    //   "Hello world." → "Hello world. "
-    //   "Hello world," → "Hello world, "
-    {
-        let last_meaningful = output_text.trim_end().chars().last().unwrap_or('.');
-        if !last_meaningful.is_ascii_punctuation() {
-            output_text = output_text.trim_end().to_string();
-            output_text.push('.');
-        }
-        output_text.push(' ');
-    }
-
-    tracing::info!(
-        "Pipeline: Starting output (copy={}, paste={})",
-        config.auto_copy,
-        config.auto_paste
-    );
-    emit_progress(app, PipelineState::Outputting, "Outputting text...");
-
     let mut failure: Option<InsertFailure> = None;
 
-    // Serialise clipboard-save → paste → clipboard-restore across concurrent
-    // detached process_audio tasks. Without this, two overlapping recordings
-    // can race the system clipboard and corrupt the restored content.
-    {
-        let _output_guard = OUTPUT_LOCK.lock().await;
+    // Nothing to insert when the whole dictation was scratched: skip commit,
+    // copy, paste and submit, but still save to History below.
+    if let Some(output_text) = text_to_insert(&output.text) {
+        tracing::info!(
+            "Pipeline: Starting output (copy={}, paste={})",
+            config.auto_copy,
+            config.auto_paste
+        );
+        emit_progress(app, PipelineState::Outputting, "Outputting text...");
 
-        // With live words on, the provisional words are marked at the cursor
-        // and the input method replaces them with the final text: no paste, so
-        // no clipboard to save or restore. When it refuses, the paste route
-        // follows. When it does not answer in time it may have inserted already,
-        // so nothing is inserted again: the text is left on the clipboard.
-        let committed = if config.auto_paste {
-            live_output.commit(&output_text).await
-        } else {
-            Commit::Refused
-        };
-        let inserted_by_input_method = committed == Commit::Inserted;
-        let input_method_unsure = committed == Commit::Unknown;
-        let paste_by_clipboard = config.auto_paste && committed == Commit::Refused;
-        let uses_clipboard_paste = paste_by_clipboard && config.insertion_method != "typing";
+        // Serialise clipboard-save → paste → clipboard-restore across concurrent
+        // detached process_audio tasks. Without this, two overlapping recordings
+        // can race the system clipboard and corrupt the restored content.
+        {
+            let _output_guard = OUTPUT_LOCK.lock().await;
 
-        // Save the user's original clipboard BEFORE any modification.
-        // This must happen before copy_transcription or insert_text_by_paste,
-        // both of which overwrite the clipboard.
-        // Captures an image when there is no text, so a screenshot on the
-        // clipboard survives a dictation paste rather than being destroyed (#101).
-        let saved_clipboard = if uses_clipboard_paste {
-            clipboard::SavedClipboard::capture()
-        } else {
-            None
-        };
-
-        if config.auto_copy {
-            tracing::debug!("Pipeline: Copying to clipboard...");
-            if let Err(e) = clipboard::copy_transcription(app, &output_text) {
-                tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
+            // With live words on, the provisional words are marked at the cursor
+            // and the input method replaces them with the final text: no paste, so
+            // no clipboard to save or restore. When it refuses, the paste route
+            // follows. When it does not answer in time it may have inserted already,
+            // so nothing is inserted again: the text is left on the clipboard.
+            let committed = if config.auto_paste {
+                live_output.commit(&output_text).await
             } else {
-                tracing::debug!("Pipeline: Copied to clipboard successfully");
-            }
-        }
+                Commit::Refused
+            };
+            let inserted_by_input_method = committed == Commit::Inserted;
+            let input_method_unsure = committed == Commit::Unknown;
+            let paste_by_clipboard = config.auto_paste && committed == Commit::Refused;
+            let uses_clipboard_paste = paste_by_clipboard && config.insertion_method != "typing";
 
-        if inserted_by_input_method {
-            tracing::info!(
-                target: TELEMETRY_TARGET,
-                method = "input_method",
-                ok = true,
-                "insertion_complete"
-            );
-            if let Err(e) = crate::text_insert::send_auto_submit(config.auto_submit) {
-                tracing::warn!("Pipeline: Failed to send auto-submit key: {}", e);
-            }
-            span.record("insertion_method", "input_method");
-            span.record("insertion_ok", true);
-        } else if input_method_unsure {
-            tracing::warn!("Pipeline: Input method did not confirm the insertion; not pasting");
-            telemetry::report_error("insertion_failed");
-            tracing::warn!(
-                target: TELEMETRY_TARGET,
-                method = "input_method",
-                ok = false,
-                "insertion_complete"
-            );
-            failure = Some(InsertFailure::Unconfirmed);
-            if let Err(e) = clipboard::copy_transcription(app, &output_text) {
-                tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
-            }
-            span.record("insertion_method", "input_method");
-            span.record("insertion_ok", false);
-        } else if config.auto_paste {
-            tracing::debug!("Pipeline: Pasting text...");
-            // The paste writes into the field a later dictation may be marking
-            // words in: those words step aside until it has landed.
-            let _marks_held = transcription::live::hold_marks();
-            tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-
-            let insert_result = if config.insertion_method == "typing" {
-                crate::text_insert::insert_text_by_typing(output_text, None, None)
+            // Save the user's original clipboard BEFORE any modification.
+            // This must happen before copy_transcription or insert_text_by_paste,
+            // both of which overwrite the clipboard.
+            // Captures an image when there is no text, so a screenshot on the
+            // clipboard survives a dictation paste rather than being destroyed (#101).
+            let saved_clipboard = if uses_clipboard_paste {
+                clipboard::SavedClipboard::capture()
             } else {
-                crate::text_insert::insert_text_by_paste(output_text, None)
+                None
             };
 
-            if let Err(e) = insert_result {
-                tracing::warn!("Pipeline: Failed to insert text: {}", e);
-                telemetry::report_error_with_cause("insertion_failed", &e);
-                tracing::warn!(
-                    target: TELEMETRY_TARGET,
-                    method = %config.insertion_method,
-                    error = %e,
-                    ok = false,
-                    "insertion_complete"
-                );
-                // The transcription itself succeeded and is still saved to
-                // history, so this is deliberately not a `PipelineState::Failed`.
-                failure = Some(if config.insertion_method == "typing" {
-                    InsertFailure::Typing(e.to_string())
+            if config.auto_copy {
+                tracing::debug!("Pipeline: Copying to clipboard...");
+                if let Err(e) = clipboard::copy_transcription(app, &output_text) {
+                    tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
                 } else {
-                    InsertFailure::Paste(e.to_string())
-                });
-            } else {
-                tracing::debug!("Pipeline: Pasted text successfully");
+                    tracing::debug!("Pipeline: Copied to clipboard successfully");
+                }
+            }
+
+            if inserted_by_input_method {
                 tracing::info!(
                     target: TELEMETRY_TARGET,
-                    method = %config.insertion_method,
+                    method = "input_method",
                     ok = true,
                     "insertion_complete"
                 );
-
-                // Only after a confirmed insertion (#112). Submitting on a failed
-                // paste would send an empty or half-written message, which is
-                // worse than not submitting at all.
                 if let Err(e) = crate::text_insert::send_auto_submit(config.auto_submit) {
                     tracing::warn!("Pipeline: Failed to send auto-submit key: {}", e);
                 }
-            }
-            span.record("insertion_method", config.insertion_method.as_str());
-            span.record("insertion_ok", failure.is_none());
-        }
+                span.record("insertion_method", "input_method");
+                span.record("insertion_ok", true);
+            } else if input_method_unsure {
+                tracing::warn!("Pipeline: Input method did not confirm the insertion; not pasting");
+                telemetry::report_error("insertion_failed");
+                tracing::warn!(
+                    target: TELEMETRY_TARGET,
+                    method = "input_method",
+                    ok = false,
+                    "insertion_complete"
+                );
+                failure = Some(InsertFailure::Unconfirmed);
+                if let Err(e) = clipboard::copy_transcription(app, &output_text) {
+                    tracing::warn!("Pipeline: Failed to copy to clipboard: {}", e);
+                }
+                span.record("insertion_method", "input_method");
+                span.record("insertion_ok", false);
+            } else if config.auto_paste {
+                tracing::debug!("Pipeline: Pasting text...");
+                // The paste writes into the field a later dictation may be marking
+                // words in: those words step aside until it has landed.
+                let _marks_held = transcription::live::hold_marks();
+                tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
 
-        // Restore the user's original clipboard after paste completes.
-        // Uses the configurable restore delay from clipboard settings to give
-        // the target application time to process the paste before we overwrite
-        // the clipboard again.
-        //
-        // Skipped when insertion failed. The transcription is on the clipboard
-        // at this point (the paste route put it there) but never reached the
-        // cursor, so restoring would overwrite it with the pre-recording
-        // content and leave the user with neither the pasted text nor anything
-        // to paste manually — the transcription would only be recoverable from
-        // history. Keeping it on the clipboard makes a failed auto-paste
-        // recoverable with a manual paste, at the cost of not restoring the
-        // previous clipboard in that one case; the notice below says so.
-        if failure.is_some() {
-            tracing::warn!(
-                "Pipeline: Skipping clipboard restore — text insertion failed; leaving the \
-                 transcription on the clipboard so it can be pasted manually"
-            );
-        } else if let Some(original) = saved_clipboard {
-            let restore_delay = clipboard::RESTORE_DELAY_MS;
-            tracing::debug!("Pipeline: Restoring clipboard in {}ms", restore_delay);
-            tokio::time::sleep(tokio::time::Duration::from_millis(restore_delay)).await;
-            let what = original.describe();
-            match original.restore() {
-                Ok(()) => tracing::debug!("Pipeline: Clipboard restored ({what})"),
-                Err(e) => tracing::warn!("Pipeline: Failed to restore clipboard: {}", e),
+                let insert_result = if config.insertion_method == "typing" {
+                    crate::text_insert::insert_text_by_typing(output_text, None, None)
+                } else {
+                    crate::text_insert::insert_text_by_paste(output_text, None)
+                };
+
+                if let Err(e) = insert_result {
+                    tracing::warn!("Pipeline: Failed to insert text: {}", e);
+                    telemetry::report_error_with_cause("insertion_failed", &e);
+                    tracing::warn!(
+                        target: TELEMETRY_TARGET,
+                        method = %config.insertion_method,
+                        error = %e,
+                        ok = false,
+                        "insertion_complete"
+                    );
+                    // The transcription itself succeeded and is still saved to
+                    // history, so this is deliberately not a `PipelineState::Failed`.
+                    failure = Some(if config.insertion_method == "typing" {
+                        InsertFailure::Typing(e.to_string())
+                    } else {
+                        InsertFailure::Paste(e.to_string())
+                    });
+                } else {
+                    tracing::debug!("Pipeline: Pasted text successfully");
+                    tracing::info!(
+                        target: TELEMETRY_TARGET,
+                        method = %config.insertion_method,
+                        ok = true,
+                        "insertion_complete"
+                    );
+
+                    // Only after a confirmed insertion (#112). Submitting on a failed
+                    // paste would send an empty or half-written message, which is
+                    // worse than not submitting at all.
+                    if let Err(e) = crate::text_insert::send_auto_submit(config.auto_submit) {
+                        tracing::warn!("Pipeline: Failed to send auto-submit key: {}", e);
+                    }
+                }
+                span.record("insertion_method", config.insertion_method.as_str());
+                span.record("insertion_ok", failure.is_none());
             }
-        }
-    } // OUTPUT_LOCK released
+
+            // Restore the user's original clipboard after paste completes.
+            // Uses the configurable restore delay from clipboard settings to give
+            // the target application time to process the paste before we overwrite
+            // the clipboard again.
+            //
+            // Skipped when insertion failed. The transcription is on the clipboard
+            // at this point (the paste route put it there) but never reached the
+            // cursor, so restoring would overwrite it with the pre-recording
+            // content and leave the user with neither the pasted text nor anything
+            // to paste manually — the transcription would only be recoverable from
+            // history. Keeping it on the clipboard makes a failed auto-paste
+            // recoverable with a manual paste, at the cost of not restoring the
+            // previous clipboard in that one case; the notice below says so.
+            if failure.is_some() {
+                tracing::warn!(
+                    "Pipeline: Skipping clipboard restore — text insertion failed; leaving the \
+                 transcription on the clipboard so it can be pasted manually"
+                );
+            } else if let Some(original) = saved_clipboard {
+                let restore_delay = clipboard::RESTORE_DELAY_MS;
+                tracing::debug!("Pipeline: Restoring clipboard in {}ms", restore_delay);
+                tokio::time::sleep(tokio::time::Duration::from_millis(restore_delay)).await;
+                let what = original.describe();
+                match original.restore() {
+                    Ok(()) => tracing::debug!("Pipeline: Clipboard restored ({what})"),
+                    Err(e) => tracing::warn!("Pipeline: Failed to restore clipboard: {}", e),
+                }
+            }
+        } // OUTPUT_LOCK released
+    }
 
     // 5. Save to history
     tracing::info!("Pipeline: Saving to history...");
@@ -1372,8 +1360,10 @@ async fn process_audio(
     let transcription_id = saved.ok();
     report_output(app, failure.as_ref(), save_error.as_deref());
 
-    // Update tray with latest transcription
-    tray::set_last_transcription(app, Some(output.text.clone()));
+    // Update tray with latest transcription; a blank one leaves it as it was
+    if !output.text.trim().is_empty() {
+        tray::set_last_transcription(app, Some(output.text.clone()));
+    }
 
     tracing::info!("Pipeline: Processing complete, emitting Completed state");
     emit_progress(app, PipelineState::Completed, "Done");
@@ -1392,6 +1382,27 @@ async fn process_audio(
         enhancement_model_name: output.enhancement_model_name,
         enhancement_duration_seconds: output.enhancement_duration_seconds,
     })
+}
+
+/// What to insert at the cursor for `text`, or `None` when it is blank.
+///
+/// Ensures consecutive transcriptions don't run together: add a sentence-ending
+/// period if the text has no trailing punctuation, then always a trailing space
+/// so that the next paste doesn't glue directly onto this one.
+///
+/// Examples:
+///   "Hello world"  → "Hello world. "
+///   "Hello world." → "Hello world. "
+///   "Hello world," → "Hello world, "
+fn text_to_insert(text: &str) -> Option<String> {
+    let last = text.trim_end().chars().last()?;
+    let mut out = text.to_string();
+    if !last.is_ascii_punctuation() {
+        out = out.trim_end().to_string();
+        out.push('.');
+    }
+    out.push(' ');
+    Some(out)
 }
 
 /// What to keep in `raw_text`: the ASR's own words, whenever anything downstream
@@ -1983,6 +1994,14 @@ mod tests {
         );
         // Nothing rewrote it, so there is no second version to keep.
         assert_eq!(stored_raw_text("already clean", "already clean"), None);
+    }
+
+    #[test]
+    fn blank_text_is_never_inserted() {
+        assert_eq!(text_to_insert(""), None);
+        assert_eq!(text_to_insert(" \n "), None);
+        assert_eq!(text_to_insert("Hello world"), Some("Hello world. ".into()));
+        assert_eq!(text_to_insert("Hello world,"), Some("Hello world, ".into()));
     }
 
     /// Hands-free must never end a recording before the user has spoken.

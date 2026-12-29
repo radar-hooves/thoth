@@ -23,8 +23,8 @@ pub struct FilterOptions {
     /// Apply dictionary word replacements
     #[serde(default = "default_apply_dictionary")]
     pub apply_dictionary: bool,
-    /// Convert spoken formatting commands ("new paragraph" / "new line") into
-    /// the corresponding line breaks. Defaults on — this is the dictation
+    /// Apply spoken commands: "new paragraph" / "new line" become line breaks
+    /// and "scratch that" drops the sentence before it. Defaults on — this is the dictation
     /// convention used by macOS Dictation, Dragon and Talon.
     #[serde(default = "default_voice_formatting_commands")]
     pub voice_formatting_commands: bool,
@@ -106,6 +106,19 @@ static VOICE_COMMAND_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(\A|[.!?]|,)[ \t]*\bnew[ \t]+(paragraph|line)\b[ \t]*([.!?,]|\z)[ \t]*")
         .unwrap()
 });
+
+/// "scratch that" as its own command. The boundary before it is checked by
+/// [`apply_scratch_that`]; "?" does not close it, since that is a question.
+static SCRATCH_THAT_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bscratch[ \t]+that\b[ \t]*(?:([.!,])|\n|\z)").unwrap());
+
+/// Interjections directly before "scratch that", which belong to the command.
+static SCRATCH_LEAD_IN_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:\b(?:no|wait|actually|sorry|oh)\b[ \t,]*)+\z").unwrap());
+
+/// Where a sentence or line ends. "3.5" is not an end: no space follows.
+static SENTENCE_END_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[.!?][ \t]|\n").unwrap());
 
 /// The token Parakeet emits for a character its `SentencePiece` vocabulary
 /// lacks: `&` among them, so it says `<unk>` where an ampersand belongs.
@@ -257,6 +270,8 @@ pub fn repair_ampersands(text: &str) -> String {
 /// [`VOICE_COMMAND_PATTERN`]), so dictated prose such as "a new line of code" is
 /// left untouched. Any break that lands at the very start or end of the text is
 /// trimmed away.
+///
+/// "scratch that" then drops the sentence before it (see [`apply_scratch_that`]).
 pub fn apply_voice_commands(text: &str) -> String {
     let replaced = VOICE_COMMAND_PATTERN.replace_all(text, |caps: &regex::Captures| {
         let lead = caps.get(1).map_or("", |m| m.as_str());
@@ -276,7 +291,84 @@ pub fn apply_voice_commands(text: &str) -> String {
         format!("{keep}{break_str}")
     });
 
-    replaced.trim().to_string()
+    apply_scratch_that(&replaced).trim().to_string()
+}
+
+/// Drop the text before each "scratch that", back to the previous sentence end
+/// or line break. Directly after a line break, only the break goes. At the very
+/// start of a dictation there is nothing to remove, so it is ordinary text.
+///
+/// shortcut: an abbreviation reads as a sentence end ("Dr. Smith is late.
+/// Scratch that." leaves "Dr."), which removes too little, never too much.
+fn apply_scratch_that(text: &str) -> String {
+    const BLANK: [char; 2] = [' ', '\t'];
+    let bounded = |s: &str| {
+        let s = s.trim_end_matches(BLANK);
+        s.is_empty() || s.ends_with(['.', '!', '?', ',', '\n'])
+    };
+
+    let mut out = String::new();
+    let mut last = 0;
+    let mut capitalise = false;
+    for caps in SCRATCH_THAT_PATTERN.captures_iter(text) {
+        let command = caps.get(0).map_or(0..0, |m| m.range());
+        // A closing line break is not part of the command.
+        let end = command.end - usize::from(text[command.clone()].ends_with('\n'));
+        let before = &text[last..command.start];
+        let head = SCRATCH_LEAD_IN_PATTERN.replace(before, "");
+        if !bounded(before) && !bounded(&head) {
+            continue;
+        }
+        let head_blank = head.trim_matches(BLANK).is_empty();
+        if last == 0 && head_blank {
+            continue;
+        }
+
+        push_after_command(&mut out, &head, capitalise);
+        out.truncate(out.trim_end_matches(BLANK).len());
+        if !head_blank && out.ends_with('\n') {
+            out.truncate(out.trim_end_matches('\n').len());
+        } else {
+            let sentence = out
+                .trim_end_matches(|c: char| c.is_whitespace() || ".!?,".contains(c))
+                .len();
+            out.truncate(sentence);
+            let keep = SENTENCE_END_PATTERN
+                .find_iter(&out)
+                .last()
+                .map_or(0, |m| m.end());
+            out.truncate(keep);
+        }
+
+        capitalise = caps.get(1).is_some_and(|m| m.as_str() == ",");
+        last = end;
+    }
+
+    if last == 0 {
+        return text.to_string();
+    }
+    push_after_command(&mut out, &text[last..], capitalise);
+    out
+}
+
+/// Join what follows a removal: one space between, none around a line break.
+fn push_after_command(out: &mut String, next: &str, capitalise: bool) {
+    let next = next.trim_start_matches([' ', '\t']);
+    if next.is_empty() {
+        return;
+    }
+    out.truncate(out.trim_end_matches([' ', '\t']).len());
+    if !out.is_empty() && !out.ends_with('\n') && !next.starts_with('\n') {
+        out.push(' ');
+    }
+    match next.char_indices().find(|(_, c)| c.is_alphabetic()) {
+        Some((i, c)) if capitalise => {
+            out.push_str(&next[..i]);
+            out.extend(c.to_uppercase());
+            out.push_str(&next[i + c.len_utf8()..]);
+        }
+        _ => out.push_str(next),
+    }
 }
 
 /// Restore the casing of `original` onto `converted`.
@@ -626,6 +718,79 @@ mod tests {
             dictation_cleanup: true,
         });
         assert_eq!(filter.filter(""), "");
+    }
+
+    // "scratch that" tests
+
+    #[test]
+    fn scratch_that_examples() {
+        let cases = [
+            ("Meet at five. Scratch that. Meet at six.", "Meet at six."),
+            (
+                "Book the room. Meet at five. Scratch that. Meet at six.",
+                "Book the room. Meet at six.",
+            ),
+            ("Meet at five, scratch that, meet at six.", "Meet at six."),
+            (
+                "Meet at five. No, wait, scratch that. Meet at six.",
+                "Meet at six.",
+            ),
+            ("Meet at five. Actually, scratch that. Six.", "Six."),
+            (
+                "One. Two. Three. Scratch that. Scratch that. Four.",
+                "One. Four.",
+            ),
+            ("One. Scratch that. Scratch that.", ""),
+            ("One. Scratch that. Scratch that. Scratch that.", ""),
+            (
+                "It costs 3.5 million. Scratch that. It is free.",
+                "It is free.",
+            ),
+            (
+                "First. New line. Second. Scratch that. Third.",
+                "First.\nThird.",
+            ),
+            (
+                "First. New paragraph. Scratch that. Second.",
+                "First. Second.",
+            ),
+            ("First, new line, second, scratch that.", "First"),
+            (
+                "First. New line. Second. Scratch that. Scratch that. Third.",
+                "Third.",
+            ),
+            ("One. Two. Scratch that, new line, three.", "One.\nthree."),
+        ];
+        for (heard, expected) in cases {
+            assert_eq!(apply_voice_commands(heard), expected, "heard: {heard}");
+        }
+    }
+
+    #[test]
+    fn scratch_that_leaves_prose_alone() {
+        for heard in [
+            "Scratch that.",
+            "Scratch that, use Postgres.",
+            "Actually, scratch that.",
+            "We should scratch that idea.",
+            "Done. Scratch that itch.",
+            "He said \"scratch that.\" Then he left.",
+            "Fine. Scratch that?",
+        ] {
+            assert_eq!(apply_voice_commands(heard), heard);
+        }
+    }
+
+    #[test]
+    fn scratch_that_is_off_with_the_voice_commands_toggle() {
+        let filter = OutputFilter::new(FilterOptions {
+            apply_dictionary: false,
+            voice_formatting_commands: false,
+            dictation_cleanup: false,
+            ..FilterOptions::default()
+        });
+        let input = "Meet at five. Scratch that. Meet at six.";
+        assert_eq!(filter.filter(input), input);
     }
 
     // Voice formatting command tests
