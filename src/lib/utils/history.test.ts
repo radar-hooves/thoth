@@ -3,6 +3,7 @@ import type { TranscriptionRecord } from '../stores/history.svelte';
 import {
   dayLabel,
   filterRecords,
+  hasOriginal,
   highlightParts,
   previewText,
   type HistoryQuery,
@@ -48,6 +49,14 @@ describe('history rules', () => {
     const parts = highlightParts('a.b then A.B', 'a.b');
     expect(parts.filter((p) => p.match).map((p) => p.text)).toEqual(['a.b', 'A.B']);
     expect(parts.map((p) => p.text).join('')).toBe('a.b then A.B');
+  });
+
+  it('offers the original whenever tidying changed the words, enhanced or not', () => {
+    const tidied = record('x', { text: 'Meet at six.', rawText: 'Meet at five. Scratch that. Meet at six.' });
+    expect(hasOriginal(tidied)).toBe(true);
+    expect(hasOriginal({ ...tidied, enhanced: true })).toBe(true);
+    expect(hasOriginal(record('y', { text: 'Same', rawText: 'Same' }))).toBe(false);
+    expect(hasOriginal(record('z'))).toBe(false);
   });
 
   it('starts a preview near a deep match', () => {

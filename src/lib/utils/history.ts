@@ -24,9 +24,9 @@ export function fileName(path: string | undefined): string {
   return path?.split(/[\\/]/).pop() ?? '';
 }
 
-/** An enhanced record whose original differs can be shown either way. */
+/** Any record whose recogniser words differ from the saved text can be shown either way. */
 export function hasOriginal(record: TranscriptionRecord): boolean {
-  return !!record.enhanced && !!record.rawText && record.rawText !== record.text;
+  return !!record.rawText && record.rawText !== record.text;
 }
 
 export function wordCount(text: string): number {

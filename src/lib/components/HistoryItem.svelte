@@ -57,6 +57,8 @@
             <p class="line-clamp-2 min-w-0 flex-1 text-[0.8125rem] leading-snug break-words">
               {#if preview}
                 <Highlight text={preview} {query} />
+              {:else if item.rawText?.trim()}
+                <span class="text-muted-foreground italic">Nothing left after tidying</span>
               {:else}
                 <span class="text-muted-foreground italic">No words came back</span>
               {/if}
