@@ -1,81 +1,36 @@
 # Transcription Under CPU Load (macOS)
 
-Transcribing at the user-initiated thread class removes the slowdown a niced CPU load causes, and costs nothing on a quiet Mac. The change below is **not built yet**.
-
-## Run 2026-12-30 23:05 AEST
-
-- Hardware: Apple M1 Max, macOS 27.3
-- Model: `fluidaudio-parakeet-tdt-coreml` (FluidAudio 0.15.0), loaded and warm
-- Audio: the synthetic fixtures `speech_no_custom_terms.wav` (4.1 s), and the two speech fixtures joined twice over (13.3 s)
-- Load: 20 `nice -n 15 yes` processes on 10 cores
-- 20 runs per cell, one process, a fresh thread per run, the two classes alternating (ABBA), quiet and loaded blocks alternating
-
-| clip   | Mac    | default (today): median (p10–p90) | user-initiated: median (p10–p90) |
-| ------ | ------ | --------------------------------- | -------------------------------- |
-| 13.3 s | quiet  | 208 ms (188–231)                  | 205 ms (184–222)                 |
-| 13.3 s | loaded | 528 ms (363–766)                  | 199 ms (186–238)                 |
-| 4.1 s  | quiet  | 116 ms (106–130)                  | 117 ms (105–130)                 |
-| 4.1 s  | loaded | 191 ms (165–266)                  | 125 ms (114–141)                 |
-
-Every run of a clip gave the same transcript.
-
-These time FluidAudio's bridge call, `fluidaudio_transcribe_file`, not a Thoth build. Not measured: Thoth's own segmentation and tail decode around that call, the paste, a load that is not niced, and the Whisper and Sherpa-ONNX backends.
-
-## Which threads do the work
-
-- `transcribe_file` runs on a Tokio blocking thread. Nothing sets its class, so it is `default`.
-- The FluidAudio bridge starts a Swift `Task` from that thread and waits. The task and Core ML's queues take the caller's class: sampled on `default-qos` queues from a default caller, on `user-initiated-qos` from a user-initiated one. A user-interactive caller also lands on `user-initiated-qos`, so it buys nothing more.
-- Whisper's CPU threads and Sherpa-ONNX's pool are plain pthreads the libraries create, which should not take the caller's class (read from source, not measured).
-- AI enhancement runs in another process over HTTP; no thread class in Thoth reaches it.
+A dictation is transcribed at the user-initiated thread class. Under a CPU load, niced or not, that keeps most of the speed of a quiet Mac, and on a quiet Mac it costs nothing.
 
 ## The change
 
-In `src-tauri/Cargo.toml`, under the macOS dependencies (already in the lockfile transitively):
+`transcribe_file_with_priority` (`src-tauri/src/transcription/mod.rs`) raises its own thread for `Priority::Interactive` and puts back the class and relative priority it found. That covers dictation, and History's re-transcribe and file transcription in the window. MCP and HTTP file jobs are `Background` and are left alone.
 
-```toml
-libc = "0.2"
-```
+## Run 2026-12-30 23:22 AEST
 
-In `src-tauri/src/transcription/mod.rs`, first line of `transcribe_file_with_priority`, so background file jobs stay at default:
+- Hardware: Apple M1 Max (10 cores), macOS 27.3
+- Model: `fluidaudio-parakeet-tdt-coreml` (FluidAudio 0.15.0), loaded and warm
+- Builds: release builds of `thoth_lib` without and with the change, each calling `transcribe_file` from a throwaway harness on a Tokio blocking thread
+- Audio: the synthetic fixture `speech_no_custom_terms.wav` (4.1 s), and the two speech fixtures joined twice over (13.3 s)
+- Load: 20 `yes` processes, either `nice -n 15` or at normal priority
+- 20 runs per cell, the two builds alternating (ABBA), in two halves with the conditions in opposite order
 
-```rust
-#[cfg(target_os = "macos")]
-let _raised = RaisedThread::for_priority(priority);
-```
+| clip   | load   | without: median (p10–p90) | with: median (p10–p90) |
+| ------ | ------ | ------------------------- | ---------------------- |
+| 13.3 s | none   | 328 ms (304–350)          | 315 ms (302–338)       |
+| 13.3 s | niced  | 902 ms (834–1045)         | 357 ms (331–366)       |
+| 13.3 s | normal | 962 ms (825–1095)         | 352 ms (329–376)       |
+| 4.1 s  | none   | 106 ms (103–120)          | 107 ms (105–120)       |
+| 4.1 s  | niced  | 198 ms (164–225)          | 124 ms (119–144)       |
+| 4.1 s  | normal | 212 ms (180–260)          | 123 ms (117–141)       |
 
-and beside it:
+Every run of a clip gave the same transcript in both builds. "None" means no added load; other work on the Mac was not stopped.
 
-```rust
-/// Runs a live dictation's thread at the user-initiated class, so builds give
-/// way to it; FluidAudio's tasks and Core ML inherit the class. Tokio reuses
-/// the thread, so dropping this puts the default class back.
-#[cfg(target_os = "macos")]
-struct RaisedThread;
+Not measured: the paste and post-processing, a real dictation in the running app, the Whisper and Sherpa-ONNX backends, and a dictation waiting behind a background job that holds the model at the default class.
 
-#[cfg(target_os = "macos")]
-impl RaisedThread {
-    fn for_priority(priority: Priority) -> Option<Self> {
-        // SAFETY: sets the calling thread's own class; no pointers.
-        (priority == Priority::Interactive
-            && unsafe {
-                libc::pthread_set_qos_class_self_np(
-                    libc::qos_class_t::QOS_CLASS_USER_INITIATED,
-                    0,
-                )
-            } == 0)
-            .then_some(Self)
-    }
-}
+## Which threads do the work
 
-#[cfg(target_os = "macos")]
-impl Drop for RaisedThread {
-    fn drop(&mut self) {
-        // SAFETY: as above.
-        unsafe {
-            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_DEFAULT, 0);
-        }
-    }
-}
-```
-
-Its test, on a fresh thread, reads the class with `pthread_get_qos_class_np`: user-initiated while an `Interactive` guard is held, default after it drops, default throughout for `Background`.
+- `transcribe_file` runs on a Tokio blocking thread, which starts at the `default` class.
+- The FluidAudio bridge starts a Swift `Task` from that thread and waits. The task and Core ML's queues take the caller's class: sampled on `default-qos` queues from a default caller, on `user-initiated-qos` from a user-initiated one. A user-interactive caller also lands on `user-initiated-qos`, so it buys nothing more.
+- Whisper's CPU threads and Sherpa-ONNX's pool are plain pthreads the libraries create, which should not take the caller's class (read from source, not measured).
+- AI enhancement runs in another process over HTTP; no thread class in Thoth reaches it.
