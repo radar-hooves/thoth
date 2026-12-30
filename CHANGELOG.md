@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2026.12.9] - 2026-12-30
+
 ### Added
 
 - **Updates from a private repository.** Thoth signs its update check with the GitHub CLI's login on your computer, if there is one; it carries no key of its own. A computer without one needs new versions installed by hand.
@@ -15,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Open History from anywhere.** Command-Shift-H (Ctrl-Shift-H on Linux and Windows) opens your History to search; change the key under Settings, Recording.
 - **Paste back where you were.** On macOS, press Return on a result in History and Thoth pastes it into the app you came from.
 - **A light theme.** Choose System, Light or Dark under Settings, App, Appearance. Dark is the default.
+- **A Nix package without the CUDA libraries**, `thoth-vulkan`, for AMD and Intel GPUs.
 
 ### Changed
 
@@ -25,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Parakeet no longer crashes the app on Linux** builds that include it.
+- **A Nix system can follow its own nixpkgs**, so Thoth and the GPU drivers share one glibc.
 - **Hyprland with a Lua config pastes and binds shortcuts again**, and Herdr is pasted into as a terminal.
 - **Recordings play in the Linux Nix package**, where History stayed on "Loading audio".
 - **A damaged word-list file no longer empties the shared list.** Thoth leaves the file as it is, says so, and syncs nothing until you repair or delete it. The local API refuses dictionary writes while the shared list is on.
