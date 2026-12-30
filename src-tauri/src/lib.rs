@@ -38,6 +38,8 @@ pub mod telemetry_metrics;
 pub mod text_insert;
 pub mod transcription;
 pub mod tray;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod update_access;
 
 /// Register a single shortcut, using keyboard_service for standalone modifiers
 fn register_single_shortcut(
@@ -268,7 +270,7 @@ pub fn run() {
     // Updater plugin only on desktop platforms (not mobile)
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+        builder = builder.plugin(update_access::updater_plugin().build());
     }
 
     builder
