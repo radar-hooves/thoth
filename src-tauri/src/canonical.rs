@@ -805,12 +805,26 @@ pub(crate) fn apply_list(
 }
 
 /// Apply the installed list (dictionary entries, then canonical terms as one
-/// pass) to `text`.
-pub fn apply_installed_list(text: &str) -> String {
+/// pass) to `text`. The phonetic guesses sound out English, so for another
+/// language `fuzzy` is off and only spellings the user wrote are replaced.
+pub fn apply_installed_list(text: &str, fuzzy: bool) -> String {
     let entries = crate::dictionary::get_dictionary_entries().unwrap_or_default();
     let registry = get_registry();
     let guard = registry.read();
-    apply_list(&entries, &guard.list.terms, text)
+    if fuzzy {
+        return apply_list(&entries, &guard.list.terms, text);
+    }
+    apply_list(&entries, &exact_only(&guard.list.terms), text)
+}
+
+fn exact_only(terms: &[CanonicalTerm]) -> Vec<CanonicalTerm> {
+    terms
+        .iter()
+        .map(|t| CanonicalTerm {
+            policy: SnapPolicy::AliasOnly,
+            ..t.clone()
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
