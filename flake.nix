@@ -64,16 +64,36 @@
         # This archive ships libsherpa-onnx-c-api.so + libonnxruntime.so with the
         # CUDA execution provider (libonnxruntime_providers_cuda.so). cuDNN/cudart
         # are supplied via LD_LIBRARY_PATH in the `cuda` dev shell below.
+        # The version is the crate's, read from Cargo.lock: a library from another
+        # release has a different C ABI and segfaults on model load. After a bump,
+        # the hash below fails until it is updated to match.
+        sherpaVersion = (pkgs.lib.findFirst (c: c.name == "sherpa-onnx-sys")
+          (throw "sherpa-onnx-sys is not in Cargo.lock")
+          (builtins.fromTOML (builtins.readFile ./src-tauri/Cargo.lock)).package).version;
+
         sherpaOnnxCuda = pkgs.stdenvNoCC.mkDerivation {
           pname = "sherpa-onnx-cuda";
-          version = "1.13.2";
+          version = sherpaVersion;
           src = pkgs.fetchurl {
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-cuda-12.x-cudnn-9.x-linux-x64-gpu.tar.bz2";
-            hash = "sha256-vRE8k6GLoPm24MrEaramoXYGvde3cbbq7gy9b5bOY/4=";
+            # The version in the name makes a warm store refetch after a bump
+            # instead of reusing the old archive under the old hash.
+            name = "sherpa-onnx-cuda-${sherpaVersion}.tar.bz2";
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-v${sherpaVersion}-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-linux-x64-gpu.tar.bz2";
+            hash = "sha256-Jme8CpmU1M8H0/ISv5aKW+9+SiqYmoDmidNFqd79HLE=";
           };
           dontConfigure = true;
           dontBuild = true;
           installPhase = "mkdir -p $out && cp -r lib $out/lib";
+        };
+
+        # The same libraries without CUDA, for the thoth-vulkan package.
+        sherpaOnnxCpu = sherpaOnnxCuda.overrideAttrs {
+          pname = "sherpa-onnx-cpu";
+          src = pkgs.fetchurl {
+            name = "sherpa-onnx-cpu-${sherpaVersion}.tar.bz2";
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-v${sherpaVersion}-linux-x64-shared-lib.tar.bz2";
+            hash = "sha256-qmwYHcAChbtWrQydfcznflNtROJl+Wy4faKcyHYaskI=";
+          };
         };
 
         # Dev-shell packages (shared by both shells).
@@ -283,17 +303,23 @@
             echo "GPU Acceleration (Linux):"
             echo "  --features vulkan   - Cross-platform (Whisper)"
             echo "  nix develop .#cuda  - NVIDIA CUDA (Whisper --features cuda, GPU Parakeet)"
-          '') + bindgenHook + darwinSwiftLinkHook;
+          '') + bindgenHook + darwinSwiftLinkHook + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+
+            # Without the GSettings schemas GTK reports a font DPI of -1 and
+            # WebKit lays every window out at -96x.
+            export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          '';
         } // pkgs.lib.optionalAttrs gpuParakeet {
           # Make sherpa-onnx-sys link the CUDA libs instead of downloading CPU ones.
           SHERPA_ONNX_LIB_DIR = "${sherpaOnnxCuda}/lib";
         });
 
         # Runtime libraries the wrapped binary loads (CUDA EP + Vulkan + tray).
-        runtimeLibs = [
+        runtimeLibs = cuda: [
           pkgs.libappindicator-gtk3
           pkgs.vulkan-loader
-          sherpaOnnxCuda
+          (if cuda then sherpaOnnxCuda else sherpaOnnxCpu)
+        ] ++ pkgs.lib.optionals cuda [
           cudaPackages.cudnn
           cudaPackages.libcurand
           cudaPackages.libcufft
@@ -311,11 +337,16 @@
         # tools (wl-clipboard, wtype) and the CUDA/Vulkan libraries it dlopen()s.
         # `hyprctl` is taken from the user's PATH (present on any Hyprland system).
         #
+        # thoth-vulkan is the same without CUDA, for AMD and Intel GPUs: Whisper
+        # on Vulkan, Parakeet on the CPU, and no NVIDIA libraries downloaded.
+        #
         # Refresh the two hashes whenever Cargo.lock / pnpm-lock.yaml change:
         # set both to lib.fakeHash, run `nix build`, paste the reported pnpmDeps
         # hash, run again, paste the cargoHash, run once more to compile.
         # ---------------------------------------------------------------------
-        thothPackage = rustPlatform.buildRustPackage (finalAttrs: {
+        mkThoth = { cuda }:
+        let sherpaOnnx = if cuda then sherpaOnnxCuda else sherpaOnnxCpu;
+        in rustPlatform.buildRustPackage (finalAttrs: {
           pname = "thoth";
           # package.json is the one source: scripts/bump-version.sh.
           inherit (pkg) version;
@@ -339,11 +370,10 @@
                 (builtins.fromTOML (builtins.readFile ./src-tauri/Cargo.lock)).package));
           };
 
-          # GPU Parakeet (sherpa-onnx CUDA via SHERPA_ONNX_LIB_DIR) + Whisper (Vulkan).
-          # No default features (drops fluidaudio, a macOS-only git dep, and the
-          # CPU `parakeet` link mode).
+          # Parakeet (sherpa-onnx via SHERPA_ONNX_LIB_DIR, CUDA or CPU) + Whisper
+          # (Vulkan). No default features (drops fluidaudio, a macOS-only git dep).
           buildNoDefaultFeatures = true;
-          buildFeatures = [ "parakeet-cuda" "vulkan" ];
+          buildFeatures = [ (if cuda then "parakeet-cuda" else "parakeet") "vulkan" ];
 
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
@@ -381,7 +411,7 @@
             vulkan-loader
             vulkan-headers
             shaderc
-            sherpaOnnxCuda # Parakeet C API, linked via SHERPA_ONNX_LIB_DIR
+            sherpaOnnx # Parakeet C API, linked via SHERPA_ONNX_LIB_DIR
             # WebKitGTK plays recordings through GStreamer; wrapGAppsHook4 puts
             # these on the plugin path.
             gst_all_1.gstreamer
@@ -392,7 +422,7 @@
           env = {
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             WEBKIT_DISABLE_COMPOSITING_MODE = "1";
-            SHERPA_ONNX_LIB_DIR = "${sherpaOnnxCuda}/lib";
+            SHERPA_ONNX_LIB_DIR = "${sherpaOnnx}/lib";
           };
 
           # whisper-rs-sys bindgen needs the cc-wrapper libc flags + clang headers
@@ -416,7 +446,7 @@
                 pkgs.glib.bin          # gsettings (theme detection)
                 pkgs.libcanberra-gtk3  # canberra-gtk-play (sound feedback)
               ]} \
-              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib \
+              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs cuda)}:/run/opengl-driver/lib \
               --set WEBKIT_DISABLE_COMPOSITING_MODE 1
           '';
 
@@ -433,8 +463,9 @@
 
       in {
         # `nix build` / `inputs.thoth.packages.${system}.default`
-        packages.default = thothPackage;
-        packages.thoth = thothPackage;
+        packages.default = mkThoth { cuda = true; };
+        packages.thoth = mkThoth { cuda = true; };
+        packages.thoth-vulkan = mkThoth { cuda = false; };
 
         devShells.default = mkThothShell { };
         devShells.cuda = mkThothShell { gpuParakeet = true; };

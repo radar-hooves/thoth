@@ -256,3 +256,6 @@ jobs:
 
       - name: Build the package
         run: nix build .#thoth --no-link --print-build-logs
+
+      - name: Build the package without CUDA
+        run: nix build .#thoth-vulkan --no-link --print-build-logs
