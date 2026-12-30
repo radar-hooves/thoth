@@ -35,7 +35,9 @@ interface TranscriptionConfig {
   cleanupPunctuation: boolean;
   /** Whether to capitalise the first word of each sentence */
   sentenceCase: boolean;
-  /** Whether to convert spoken formatting commands ("new paragraph" / "new line") into line breaks */
+  /** The language being dictated, as a Whisper language code */
+  language: string;
+  /** Whether to act on spoken commands: "new paragraph" / "new line" become line breaks, "scratch that" drops the last sentence */
   voiceFormattingCommands: boolean;
   /** Whether the dictation cleanup stage runs (numbers, times, money, units, fillers, spelling) */
   dictationCleanup: boolean;
@@ -256,6 +258,7 @@ function getDefaultConfig(): Config {
       normaliseWhitespace: true,
       cleanupPunctuation: true,
       sentenceCase: false,
+      language: 'en',
       voiceFormattingCommands: true,
       dictationCleanup: true,
       liveWords: false,

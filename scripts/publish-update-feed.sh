@@ -29,9 +29,7 @@ fi
 tree=$(jq -n --rawfile feed "$dir/feed.json" '{tree: [{path: "latest.json", mode: "100644", type: "blob", content: $feed}]}' \
     | gh api "repos/$repo/git/trees" --input - --jq .sha)
 commit=$(gh api "repos/$repo/git/commits" -f message="Update feed for $tag" -f tree="$tree" --jq .sha)
-if gh api "repos/$repo/git/ref/heads/updates" >/dev/null 2>&1; then
-    gh api --method PATCH "repos/$repo/git/refs/heads/updates" -f sha="$commit" -F force=true >/dev/null
-else
-    gh api "repos/$repo/git/refs" -f ref=refs/heads/updates -f sha="$commit" >/dev/null
-fi
+# Create the branch, or move it when it is already there.
+gh api "repos/$repo/git/refs" -f ref=refs/heads/updates -f sha="$commit" >/dev/null 2>&1 \
+    || gh api --method PATCH "repos/$repo/git/refs/heads/updates" -f sha="$commit" -F force=true >/dev/null
 echo "The update feed names $tag."

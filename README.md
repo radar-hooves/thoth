@@ -106,7 +106,7 @@ Nothing leaves the machine. No subscription, no cloud, no internet required.
 
 ## Installation
 
-> After installing, Thoth checks for updates and installs them in-app. It reads them with the [GitHub CLI](https://cli.github.com/)'s login (`gh auth login`, with access to this repository); without one, install new versions by hand.
+> After installing, Thoth checks for updates and installs them in-app. It reads them with the [GitHub CLI](https://cli.github.com/)'s login (`gh auth login`, with access to this repository); without one, install new versions by hand. Thoth reads the login when it starts, so restart it after signing in.
 
 ### macOS
 

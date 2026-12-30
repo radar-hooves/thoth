@@ -77,7 +77,9 @@ The basics work now. These extras are worth a look when you are ready.
 
 ### Dictation cleanup and output filters
 
-Thoth tidies every transcription with one cleanup stage, on by default (**Smart dictation cleanup** under **Settings > Words**, in **Text tidying & paste**, switches the whole stage off): numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. Spacing, punctuation, sentence case and voice formatting commands remain toggles in the same section.
+Thoth tidies every transcription with one cleanup stage, on by default (**Smart dictation cleanup** under **Settings > Words**, in **Text tidying & paste**, switches the whole stage off): numbers, times, dates, money, units and phone numbers are written the Australian way ("three thirty p m" becomes "3:30 pm", "forty five dollars fifty" becomes "$45.50"), fillers like "um" are dropped, and US spellings become Australian ones. Spacing, punctuation, sentence case and voice formatting commands remain toggles in the same section. Say "scratch that" to drop the sentence you just said, within the same dictation; History's **Original** switch shows the words as the recogniser heard them.
+
+To dictate in another language, choose it under **Settings > Speech** with a multilingual model. The English-only tidying above is then left off.
 
 ### Personal dictionary
 

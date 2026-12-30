@@ -236,6 +236,9 @@ pub struct TranscriptionConfig {
     /// from `model_id` over the saved recording.
     #[serde(default)]
     pub live_words: bool,
+    /// The language being dictated, as a Whisper language code.
+    #[serde(default = "default_language")]
+    pub language: String,
     /// Whether to automatically copy transcription to clipboard
     pub auto_copy: bool,
     /// Whether to automatically paste transcription at cursor
@@ -255,9 +258,9 @@ pub struct TranscriptionConfig {
     /// Whether to capitalise the first word of each sentence
     #[serde(default)]
     pub sentence_case: bool,
-    /// Whether to convert spoken formatting commands ("new paragraph" / "new
-    /// line") into line breaks. Defaults on — the dictation convention used by
-    /// macOS Dictation, Dragon and Talon.
+    /// Whether to apply spoken commands: "new paragraph" / "new line" become
+    /// line breaks and "scratch that" drops the sentence before it. Defaults on
+    /// — the dictation convention used by macOS Dictation, Dragon and Talon.
     #[serde(default = "default_true")]
     pub voice_formatting_commands: bool,
     /// Whether the dictation cleanup stage runs (numbers, times, money, units,
@@ -286,6 +289,10 @@ pub struct TranscriptionConfig {
     pub model_idle_unload_secs: Option<u64>,
 }
 
+fn default_language() -> String {
+    crate::transcription::language::ENGLISH.to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -300,6 +307,7 @@ impl Default for TranscriptionConfig {
         Self {
             model_id: None,
             live_words: false,
+            language: default_language(),
             auto_copy: false,
             auto_paste: true,
             auto_submit: AutoSubmit::Off,
@@ -1455,6 +1463,7 @@ mod tests {
             transcription: TranscriptionConfig {
                 model_id: Some("test-model".to_string()),
                 live_words: true,
+                language: default_language(),
                 auto_copy: false,
                 auto_paste: true,
                 auto_submit: AutoSubmit::Off,
@@ -2043,6 +2052,7 @@ mod tests {
             transcription: TranscriptionConfig {
                 model_id: Some("ggml-small".into()),
                 live_words: true,
+                language: default_language(),
                 auto_copy: true,
                 auto_paste: false,
                 auto_submit: AutoSubmit::CmdEnter,

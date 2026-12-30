@@ -7,6 +7,7 @@ use crate::error::Error;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 /// URL for the model manifest (can be changed to your own hosting)
 const MANIFEST_URL: &str =
@@ -94,6 +95,9 @@ pub struct ModelInfo {
     /// Human-readable accelerator for this build and platform, e.g.
     /// "whisper.cpp (Vulkan GPU)". Derived — never hardcode this in the frontend.
     pub accelerator: String,
+    /// Why this model is likely too big for this machine; `None` when it fits
+    /// or the machine's memory is unknown.
+    pub memory_warning: Option<String>,
 }
 
 /// Cached manifest with timestamp
@@ -406,6 +410,67 @@ pub fn accelerator_label(model_type: &str) -> String {
     }
 }
 
+/// Working memory a model takes beyond its weights, after whisper.cpp's own
+/// table (a 1.5 GB model runs in about 2.1 GB).
+const MODEL_OVERHEAD_BYTES: u64 = 600_000_000;
+
+/// Graphics memory reported below this is an integrated GPU's carve-out from
+/// system memory, or cannot be told from one.
+const MIN_DEDICATED_VRAM_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// An estimate, so it warns and never blocks: a model should leave half the
+/// system's memory to everything else, and fit a dedicated GPU that runs it.
+fn memory_warning(model_bytes: u64, ram: u64, vram: Option<u64>) -> Option<String> {
+    let need = model_bytes + MODEL_OVERHEAD_BYTES;
+    let (kind, have) = if ram > 0 && need > ram / 2 {
+        ("memory", ram)
+    } else {
+        let vram = vram.filter(|&v| v >= MIN_DEDICATED_VRAM_BYTES && need > v)?;
+        ("graphics memory", vram)
+    };
+    Some(format!(
+        "It needs about {:.1} GB of {kind} and this computer has {:.0} GB, so it may be very slow or freeze the system.",
+        need as f64 / 1e9,
+        have as f64 / f64::from(1 << 30),
+    ))
+}
+
+/// This machine's system memory and largest GPU memory, read once.
+fn machine_memory() -> (u64, Option<u64>) {
+    static MEMORY: LazyLock<(u64, Option<u64>)> = LazyLock::new(|| {
+        // Zero when it cannot be read, which warns about nothing.
+        let ram = sysinfo::System::new().map_or(0, |mut system| {
+            system.refresh_memory();
+            system.total_memory()
+        });
+        // Apple Silicon shares system memory with the GPU.
+        let vram = if cfg!(target_os = "macos") {
+            None
+        } else {
+            crate::platform::get_gpu_info().ok().and_then(|gpu| {
+                gpu.detected_gpus
+                    .iter()
+                    .filter_map(|g| g.vram_mb)
+                    .max()
+                    .map(|mb| mb * 1024 * 1024)
+            })
+        };
+        (ram, vram)
+    });
+    *MEMORY
+}
+
+/// [`memory_warning`] for a manifest model on this machine.
+fn model_memory_warning(remote: &RemoteModelInfo) -> Option<String> {
+    use crate::platform::GpuBackendType;
+
+    let (ram, vram) = machine_memory();
+    // Only whisper.cpp with a compiled GPU backend loads the model onto the GPU.
+    let on_gpu = remote.model_type == "whisper_ggml"
+        && !matches!(GpuBackendType::compiled(), GpuBackendType::Cpu);
+    memory_warning(remote.extracted_size, ram, vram.filter(|_| on_gpu))
+}
+
 /// Read the persisted version of an installed model, if present.
 ///
 /// Returns `None` when the model predates version tracking or is not installed.
@@ -525,6 +590,7 @@ pub fn to_model_info(remote: &RemoteModelInfo, selected_id: Option<&str>) -> Mod
         accelerator: accelerator_label(&remote.model_type),
         model_type: remote.model_type.clone(),
         backend_available,
+        memory_warning: model_memory_warning(remote).filter(|_| backend_available),
     }
 }
 
@@ -1156,5 +1222,32 @@ mod tests {
         assert_eq!(resolve_selected_id(&models, None), None);
         #[cfg(all(target_os = "macos", feature = "fluidaudio"))]
         assert!(resolve_selected_id(&models, None).is_some());
+    }
+
+    #[test]
+    fn a_model_that_fits_is_not_warned_about() {
+        let gib = 1 << 30;
+        // Large Turbo on 8 GB, on a 4 GB card, and beside an integrated GPU's
+        // 512 MB carve-out.
+        for vram in [None, Some(4 * gib), Some(gib / 2)] {
+            assert_eq!(memory_warning(1_620_000_000, 8 * gib, vram), None);
+        }
+        assert_eq!(memory_warning(488_000_000, 4 * gib, None), None);
+        assert_eq!(memory_warning(1_620_000_000, 0, None), None);
+    }
+
+    #[test]
+    fn a_model_too_big_for_memory_or_the_gpu_is_warned_about() {
+        let gib = 1 << 30;
+        let ram = memory_warning(1_620_000_000, 4 * gib, None).unwrap();
+        assert!(
+            ram.contains("2.2 GB of memory") && ram.contains("has 4 GB"),
+            "{ram}"
+        );
+        let card = memory_warning(1_620_000_000, 16 * gib, Some(2 * gib)).unwrap();
+        assert!(
+            card.contains("graphics memory") && card.contains("has 2 GB"),
+            "{card}"
+        );
     }
 }

@@ -76,6 +76,8 @@ The flake exposes NixOS and home-manager modules so Thoth can be installed decla
 {
   inputs = {
     thoth.url = "github:radar-hooves/thoth";
+    # Share the system's nixpkgs: its GPU drivers must load into Thoth.
+    thoth.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs = { self, nixpkgs, ... }@inputs: {
@@ -90,6 +92,10 @@ The flake exposes NixOS and home-manager modules so Thoth can be installed decla
   };
 }
 ```
+
+Keep the `follows` line. Without it, a system newer than Thoth's `flake.lock` shows a blank window and loses the GPU, because the system's drivers need a newer glibc than the one Thoth was built against.
+
+The default package is built for NVIDIA and downloads the CUDA libraries. On AMD or Intel, set `programs.thoth.package = inputs.thoth.packages.x86_64-linux.thoth-vulkan;` (Whisper on Vulkan, Parakeet on the CPU).
 
 The `programs.thoth` module installs Thoth for every user on the system. No autostart option is provided at the system level — Thoth is a per-user tray application, so autostart belongs in the home-manager module (or Thoth's own "launch at login" setting).
 

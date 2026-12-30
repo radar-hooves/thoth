@@ -22,6 +22,8 @@ export interface ModelInfo {
   backend_available: boolean;
   /** Derived by the backend, which alone knows the platform and compiled features (#129). */
   accelerator?: string;
+  /** Why it is likely too big for this machine; absent or null when it fits. */
+  memory_warning?: string | null;
 }
 
 interface DownloadProgress {

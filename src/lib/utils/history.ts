@@ -24,9 +24,14 @@ export function fileName(path: string | undefined): string {
   return path?.split(/[\\/]/).pop() ?? '';
 }
 
-/** An enhanced record whose original differs can be shown either way. */
+/** Any record whose recogniser words differ from the saved text can be shown either way. */
 export function hasOriginal(record: TranscriptionRecord): boolean {
-  return !!record.enhanced && !!record.rawText && record.rawText !== record.text;
+  return !!record.rawText && record.rawText !== record.text;
+}
+
+/** What to say for a record with no text: the recogniser may still have heard words. */
+export function emptyLabel(record: { rawText?: string } | undefined): string {
+  return record?.rawText?.trim() ? 'Nothing left after tidying' : 'No words came back';
 }
 
 export function wordCount(text: string): number {
