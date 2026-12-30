@@ -156,7 +156,7 @@
         label="Text shown"
         size="sm"
         options={[
-          { value: 'enhanced', label: 'Enhanced' },
+          { value: 'enhanced', label: record.enhanced ? 'Enhanced' : 'Final' },
           { value: 'original', label: 'Original' },
         ]}
         bind:value={() => (original ? 'original' : 'enhanced'), (v) => onoriginal(v === 'original')}
@@ -167,6 +167,8 @@
     <p class="max-w-[58ch] text-sm leading-relaxed break-words whitespace-pre-wrap select-text">
       <Highlight {text} {query} />
     </p>
+  {:else if record.rawText?.trim()}
+    <p class="text-muted-foreground italic">Nothing left after tidying</p>
   {:else}
     <p class="text-muted-foreground italic">No words came back</p>
     <p class="text-muted-foreground mt-1 text-sm">Press Redo to transcribe the recording again.</p>

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 
 - **A warning before a model too big for your computer.** Thoth estimates the memory a model needs, labels the ones likely to be too big, and asks before downloading or switching to one. It never blocks the choice.
+- **Scratch that.** Say "scratch that" after a sentence and Thoth drops the sentence you just said, within the same dictation; say it again to drop the one before. It is part of Voice formatting commands, so the switch under Settings, Words turns it off too. Text pasted by an earlier dictation is never touched. After a comma it is left as ordinary speech when the sentence reports what someone said or sets a condition ("he told me, scratch that"), and it does nothing in a transcribed audio file. Once nothing is left, nothing is pasted or submitted, but the dictation still appears in History.
 - **Open History from anywhere.** Command-Shift-H (Ctrl-Shift-H on Linux and Windows) opens your History to search; change the key under Settings, Recording.
 - **Paste back where you were.** On macOS, press Return on a result in History and Thoth pastes it into the app you came from.
 - **A light theme.** Choose System, Light or Dark under Settings, App, Appearance. Dark is the default.
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Thoth is two windows.** History holds your dictations, Statistics and file transcription; Settings has four tabs: Recording, Speech, Words and App, with the local API, word list sync and reset under App, Advanced.
 - **A Mac menu bar.** Transcribe File, Export, Find, History and Statistics are in the menus at the top of the screen.
+- **History's Original switch appears for every dictation that tidying changed**, not only AI-enhanced ones, and reads "Final" for the tidied text when there is no enhancement.
 - **The Trailing space switch is gone.** Pasted text always ends in one space, with the switch on or off.
 
 ### Fixed
