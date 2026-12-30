@@ -11,6 +11,7 @@
   import CircleDot from '@lucide/svelte/icons/circle-dot';
   import { configStore } from '../stores/config.svelte';
   import { isLiveModel, modelsStore, type ModelInfo } from '../stores/models.svelte';
+  import ModelSizeDialog from './ModelSizeDialog.svelte';
   import CompactSelect from '../windows/settings/CompactSelect.svelte';
   import { formatBytes } from '#lib/utils/format.js';
 
@@ -36,6 +37,13 @@
       .then((choice) => (languageChoice = choice))
       .catch((e) => console.warn('Failed to read the dictation languages:', e));
   });
+  let oversized = $state<{ model: ModelInfo; proceed: () => void } | null>(null);
+
+  /** Run a download or switch, asking first when the model is likely too big. */
+  function sized(model: ModelInfo, proceed: () => void) {
+    if (model.memory_warning) oversized = { model, proceed };
+    else proceed();
+  }
 
   /** The one in use, then the recommended, the installed, and by name. */
   const sorted = $derived(
@@ -74,6 +82,7 @@
     const size =
       model.downloaded && model.disk_size ? formatBytes(model.disk_size) : `${model.size_mb} MB`;
     return [
+      model.memory_warning ? 'May be too big for this computer' : null,
       isLiveModel(model) ? 'Live words' : null,
       model.accelerator || model.model_type,
       languages(model),
@@ -148,7 +157,7 @@
             <Button
               variant="outline"
               size="sm"
-              onclick={() => modelsStore.select(model)}
+              onclick={() => sized(model, () => modelsStore.select(model))}
               disabled={busy || !model.backend_available}
             >
               {model.backend_available ? 'Use' : 'Unavailable'}
@@ -161,7 +170,7 @@
           <Button
             variant="outline"
             size="sm"
-            onclick={() => modelsStore.download(model.id)}
+            onclick={() => sized(model, () => modelsStore.download(model.id))}
             disabled={busy || !model.backend_available}
           >
             {#if !model.backend_available}
@@ -217,6 +226,15 @@
     </Button>
   </SettingsRow>
 </SettingsGroup>
+
+<ModelSizeDialog
+  model={oversized?.model ?? null}
+  onconfirm={() => {
+    oversized?.proceed();
+    oversized = null;
+  }}
+  oncancel={() => (oversized = null)}
+/>
 
 <AlertDialog.Root
   open={modelToDelete !== null}

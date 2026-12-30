@@ -86,6 +86,16 @@
           installPhase = "mkdir -p $out && cp -r lib $out/lib";
         };
 
+        # The same libraries without CUDA, for the thoth-vulkan package.
+        sherpaOnnxCpu = sherpaOnnxCuda.overrideAttrs {
+          pname = "sherpa-onnx-cpu";
+          src = pkgs.fetchurl {
+            name = "sherpa-onnx-cpu-${sherpaVersion}.tar.bz2";
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-v${sherpaVersion}-linux-x64-shared-lib.tar.bz2";
+            hash = "sha256-qmwYHcAChbtWrQydfcznflNtROJl+Wy4faKcyHYaskI=";
+          };
+        };
+
         # Dev-shell packages (shared by both shells).
         commonPackages = with pkgs; [
           # Rust / Tauri
@@ -152,7 +162,7 @@
         ] ++ [
           # Frontend
           nodejs_24
-          pnpm
+          pnpm_10 # unversioned pnpm moves major with nixpkgs
 
           # Build tools
           cmake
@@ -305,10 +315,11 @@
         });
 
         # Runtime libraries the wrapped binary loads (CUDA EP + Vulkan + tray).
-        runtimeLibs = [
+        runtimeLibs = cuda: [
           pkgs.libappindicator-gtk3
           pkgs.vulkan-loader
-          sherpaOnnxCuda
+          (if cuda then sherpaOnnxCuda else sherpaOnnxCpu)
+        ] ++ pkgs.lib.optionals cuda [
           cudaPackages.cudnn
           cudaPackages.libcurand
           cudaPackages.libcufft
@@ -326,11 +337,16 @@
         # tools (wl-clipboard, wtype) and the CUDA/Vulkan libraries it dlopen()s.
         # `hyprctl` is taken from the user's PATH (present on any Hyprland system).
         #
+        # thoth-vulkan is the same without CUDA, for AMD and Intel GPUs: Whisper
+        # on Vulkan, Parakeet on the CPU, and no NVIDIA libraries downloaded.
+        #
         # Refresh the two hashes whenever Cargo.lock / pnpm-lock.yaml change:
         # set both to lib.fakeHash, run `nix build`, paste the reported pnpmDeps
         # hash, run again, paste the cargoHash, run once more to compile.
         # ---------------------------------------------------------------------
-        thothPackage = rustPlatform.buildRustPackage (finalAttrs: {
+        mkThoth = { cuda }:
+        let sherpaOnnx = if cuda then sherpaOnnxCuda else sherpaOnnxCpu;
+        in rustPlatform.buildRustPackage (finalAttrs: {
           pname = "thoth";
           # package.json is the one source: scripts/bump-version.sh.
           inherit (pkg) version;
@@ -354,14 +370,14 @@
                 (builtins.fromTOML (builtins.readFile ./src-tauri/Cargo.lock)).package));
           };
 
-          # GPU Parakeet (sherpa-onnx CUDA via SHERPA_ONNX_LIB_DIR) + Whisper (Vulkan).
-          # No default features (drops fluidaudio, a macOS-only git dep, and the
-          # CPU `parakeet` link mode).
+          # Parakeet (sherpa-onnx via SHERPA_ONNX_LIB_DIR, CUDA or CPU) + Whisper
+          # (Vulkan). No default features (drops fluidaudio, a macOS-only git dep).
           buildNoDefaultFeatures = true;
-          buildFeatures = [ "parakeet-cuda" "vulkan" ];
+          buildFeatures = [ (if cuda then "parakeet-cuda" else "parakeet") "vulkan" ];
 
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
+            pnpm = pkgs.pnpm_10;
             fetcherVersion = 3;
             hash = "sha256-l2BB0PxStNbTXz34baR/a4p0q8WbYafEmxK5d1e2WSM=";
           };
@@ -370,7 +386,7 @@
             cargo-tauri.hook
             nodejs
             pnpmConfigHook
-            pnpm
+            pnpm_10
             pkg-config
             cmake
             git
@@ -396,7 +412,7 @@
             vulkan-loader
             vulkan-headers
             shaderc
-            sherpaOnnxCuda # Parakeet C API, linked via SHERPA_ONNX_LIB_DIR
+            sherpaOnnx # Parakeet C API, linked via SHERPA_ONNX_LIB_DIR
             # WebKitGTK plays recordings through GStreamer; wrapGAppsHook4 puts
             # these on the plugin path.
             gst_all_1.gstreamer
@@ -407,7 +423,7 @@
           env = {
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             WEBKIT_DISABLE_COMPOSITING_MODE = "1";
-            SHERPA_ONNX_LIB_DIR = "${sherpaOnnxCuda}/lib";
+            SHERPA_ONNX_LIB_DIR = "${sherpaOnnx}/lib";
           };
 
           # whisper-rs-sys bindgen needs the cc-wrapper libc flags + clang headers
@@ -431,7 +447,7 @@
                 pkgs.glib.bin          # gsettings (theme detection)
                 pkgs.libcanberra-gtk3  # canberra-gtk-play (sound feedback)
               ]} \
-              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib \
+              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs cuda)}:/run/opengl-driver/lib \
               --set WEBKIT_DISABLE_COMPOSITING_MODE 1
           '';
 
@@ -448,8 +464,9 @@
 
       in {
         # `nix build` / `inputs.thoth.packages.${system}.default`
-        packages.default = thothPackage;
-        packages.thoth = thothPackage;
+        packages.default = mkThoth { cuda = true; };
+        packages.thoth = mkThoth { cuda = true; };
+        packages.thoth-vulkan = mkThoth { cuda = false; };
 
         devShells.default = mkThothShell { };
         devShells.cuda = mkThothShell { gpuParakeet = true; };
@@ -499,7 +516,7 @@
             let
               declared =
                 (builtins.fromJSON (builtins.readFile ./package.json)).packageManager;
-              expected = "pnpm@${pkgs.pnpm.version}";
+              expected = "pnpm@${pkgs.pnpm_10.version}";
             in
             if declared != expected then
               throw ''
@@ -511,7 +528,7 @@
                 These must match. To change the pnpm version, move BOTH:
                 update the packageManager field and bump the nixpkgs input to
                 one carrying that pnpm (check with
-                `nix eval --raw nixpkgs#pnpm.version`). Bumping package.json
+                `nix eval --raw nixpkgs#pnpm_10.version`). Bumping package.json
                 alone leaves the Nix build resolving the lockfile with a
                 different pnpm than CI does.
               ''
