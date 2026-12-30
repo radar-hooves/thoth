@@ -5,6 +5,7 @@
   import { Badge } from '@poodle64/ui/badge';
   import { Progress } from '@poodle64/ui/progress';
   import * as AlertDialog from '@poodle64/ui/alert-dialog';
+  import { invoke } from '@tauri-apps/api/core';
   import Captions from '@lucide/svelte/icons/captions';
   import Circle from '@lucide/svelte/icons/circle';
   import CircleDot from '@lucide/svelte/icons/circle-dot';
@@ -23,6 +24,18 @@
 
   let modelToDelete = $state<ModelInfo | null>(null);
   let checking = $state(false);
+  let languageChoice = $state<{
+    options: { code: string; name: string }[];
+    hint: string;
+  } | null>(null);
+
+  // The offer follows the model in use.
+  $effect(() => {
+    void modelsStore.models.find((m) => m.selected)?.id;
+    invoke<NonNullable<typeof languageChoice>>('dictation_language_choice')
+      .then((choice) => (languageChoice = choice))
+      .catch((e) => console.warn('Failed to read the dictation languages:', e));
+  });
 
   /** The one in use, then the recommended, the installed, and by name. */
   const sorted = $derived(
@@ -82,6 +95,11 @@
     } finally {
       checking = false;
     }
+  }
+
+  async function setLanguage(code: string) {
+    configStore.updateTranscription('language', code);
+    await configStore.save();
   }
 
   async function setUnload(value: string) {
@@ -162,6 +180,19 @@
       <span></span>
     </SettingsRow>
   {/each}
+  {#if languageChoice?.options.length}
+    {@const chosen = configStore.transcription.language}
+    {@const offered = languageChoice.options.some((o) => o.code === chosen)}
+    <SettingsRow label="Dictation language" description={languageChoice.hint}>
+      <CompactSelect
+        label="Dictation language"
+        value={offered ? chosen : 'en'}
+        options={languageChoice.options.map((o) => ({ value: o.code, label: o.name }))}
+        onchange={setLanguage}
+        disabled={languageChoice.options.length === 1}
+      />
+    </SettingsRow>
+  {/if}
   <SettingsRow label="Unload model when idle">
     <CompactSelect
       label="Unload model when idle"

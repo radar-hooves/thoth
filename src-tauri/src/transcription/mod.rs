@@ -11,6 +11,7 @@ pub mod fluidaudio;
 pub mod gate;
 pub mod ggml_header;
 pub mod itn;
+pub mod language;
 pub mod live;
 pub mod manifest;
 #[cfg(feature = "parakeet")]

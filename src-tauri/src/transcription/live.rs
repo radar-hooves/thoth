@@ -286,7 +286,14 @@ impl<E: Fn(&LiveText)> Worker<E> {
 /// Reads config only, never a model lock: recording start is timing-sensitive.
 pub fn live_words_on() -> bool {
     cfg!(target_os = "macos")
-        && crate::config::get_config().is_ok_and(|c| c.transcription.live_words)
+        && crate::config::get_config().is_ok_and(|c| {
+            // The streaming model hears English only.
+            c.transcription.live_words
+                && super::language::effective(
+                    &c.transcription.language,
+                    c.transcription.model_id.as_deref(),
+                ) == super::language::ENGLISH
+        })
 }
 
 /// Where one dictation's live words go: the input method at the text cursor.

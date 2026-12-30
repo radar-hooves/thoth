@@ -70,6 +70,10 @@ pub struct PipelineConfig {
     /// "scratch that" is just words.
     #[serde(default)]
     pub from_file: bool,
+    /// The language being dictated. The English-only stages (spoken commands,
+    /// numbers, fillers, spelling, phonetic snapping) run for English alone.
+    #[serde(default = "english")]
+    pub language: String,
     /// Whether the dictation cleanup stage runs
     pub dictation_cleanup: bool,
     /// Whether AI enhancement is enabled
@@ -117,6 +121,7 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
         sentence_case: t.sentence_case,
         voice_formatting_commands: t.voice_formatting_commands,
         from_file: false,
+        language: transcription::language::effective(&t.language, t.model_id.as_deref()),
         dictation_cleanup: t.dictation_cleanup,
         enhancement_enabled: e.enabled,
         enhancement_model: e.model.clone(),
@@ -132,6 +137,18 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
 /// The config a caller passed, or the user's saved settings when it passed none.
 fn config_or_settings(config: Option<PipelineConfig>) -> Result<PipelineConfig, Error> {
     config.map_or_else(effective_pipeline_config, Ok)
+}
+
+/// The prompts are written in English, so another language is told to stay.
+fn prompt_for(prompt: &str, language: &str) -> String {
+    if language == transcription::language::ENGLISH {
+        return prompt.to_string();
+    }
+    format!("Keep the text in its original language; do not translate it.\n\n{prompt}")
+}
+
+fn english() -> String {
+    transcription::language::ENGLISH.to_string()
 }
 
 /// What names the converted copy of an imported file in the recordings folder.
@@ -867,14 +884,15 @@ pub(crate) fn apply_text_post_processing(
 
     let apply_filtering = config.apply_filtering;
     let apply_dictionary = config.apply_dictionary;
+    let english = config.language == transcription::language::ENGLISH;
     let filter_opts = if apply_filtering {
         Some(transcription::FilterOptions {
             normalise_whitespace: config.normalise_whitespace,
             cleanup_punctuation: config.cleanup_punctuation,
             sentence_case: config.sentence_case,
-            voice_formatting_commands: config.voice_formatting_commands,
+            voice_formatting_commands: config.voice_formatting_commands && english,
             scratch_that: !config.from_file,
-            dictation_cleanup: config.dictation_cleanup,
+            dictation_cleanup: config.dictation_cleanup && english,
             // The dictionary is applied separately below, gated by
             // config.apply_dictionary. Disable it inside the filter so it
             // runs exactly once and honours the user's dictionary setting
@@ -893,7 +911,7 @@ pub(crate) fn apply_text_post_processing(
             tracing::debug!("Post-processing: after filtering: {} chars", t.len());
         }
         if apply_dictionary {
-            t = canonical::apply_installed_list(&t);
+            t = canonical::apply_installed_list(&t, english);
             tracing::debug!("Post-processing: after word list: {} chars", t.len());
         }
         t
@@ -1077,7 +1095,7 @@ async fn run_transcription_pipeline(
         match enhancement::enhance_text(
             text.clone(),
             config.enhancement_model.clone(),
-            config.enhancement_prompt.clone(),
+            prompt_for(&config.enhancement_prompt, &config.language),
         )
         .await
         {
@@ -1858,6 +1876,7 @@ mod tests {
             sentence_case: false,
             voice_formatting_commands: false,
             from_file: false,
+            language: english(),
             dictation_cleanup: false,
             enhancement_enabled: false,
             enhancement_model: String::new(),
@@ -2008,6 +2027,29 @@ mod tests {
         );
         // Nothing rewrote it, so there is no second version to keep.
         assert_eq!(stored_raw_text("already clean", "already clean"), None);
+    }
+
+    #[test]
+    fn english_tidying_is_left_off_for_another_language() {
+        let config = PipelineConfig {
+            apply_filtering: true,
+            dictation_cleanup: true,
+            voice_formatting_commands: true,
+            language: "pt".to_string(),
+            ..bare_config()
+        };
+        // "um" is a Portuguese word, and German spelling is not American.
+        for said in [
+            "Tenho um gato. Scratch that. Um cão.",
+            "Die Organization um zehn.",
+        ] {
+            assert_eq!(
+                apply_text_post_processing(said.to_string(), &config).unwrap(),
+                said
+            );
+        }
+        assert!(prompt_for("Fix: {text}", "de").contains("do not translate"));
+        assert_eq!(prompt_for("Fix: {text}", "en"), "Fix: {text}");
     }
 
     #[test]
