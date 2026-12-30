@@ -162,7 +162,7 @@
         ] ++ [
           # Frontend
           nodejs_24
-          pnpm
+          pnpm_10 # unversioned pnpm moves major with nixpkgs
 
           # Build tools
           cmake
@@ -377,6 +377,7 @@
 
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
+            pnpm = pkgs.pnpm_10;
             fetcherVersion = 3;
             hash = "sha256-l2BB0PxStNbTXz34baR/a4p0q8WbYafEmxK5d1e2WSM=";
           };
@@ -385,7 +386,7 @@
             cargo-tauri.hook
             nodejs
             pnpmConfigHook
-            pnpm
+            pnpm_10
             pkg-config
             cmake
             git
@@ -515,7 +516,7 @@
             let
               declared =
                 (builtins.fromJSON (builtins.readFile ./package.json)).packageManager;
-              expected = "pnpm@${pkgs.pnpm.version}";
+              expected = "pnpm@${pkgs.pnpm_10.version}";
             in
             if declared != expected then
               throw ''
@@ -527,7 +528,7 @@
                 These must match. To change the pnpm version, move BOTH:
                 update the packageManager field and bump the nixpkgs input to
                 one carrying that pnpm (check with
-                `nix eval --raw nixpkgs#pnpm.version`). Bumping package.json
+                `nix eval --raw nixpkgs#pnpm_10.version`). Bumping package.json
                 alone leaves the Nix build resolving the lockfile with a
                 different pnpm than CI does.
               ''

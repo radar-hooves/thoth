@@ -259,3 +259,6 @@ jobs:
 
       - name: Build the package without CUDA
         run: nix build .#thoth-vulkan --no-link --print-build-logs
+
+      - name: Build against a newer nixpkgs (temporary proof)
+        run: nix build .#thoth-vulkan --override-input nixpkgs github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9 --no-write-lock-file --no-link --print-build-logs
