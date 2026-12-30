@@ -8,6 +8,7 @@
   import { SettingsGroup } from '@poodle64/ui/settings-window';
   import { SettingsRow } from '@poodle64/ui/settings-row';
   import { modelsStore } from '../../stores/models.svelte';
+  import ModelSizeDialog from '../../components/ModelSizeDialog.svelte';
 
   interface Permissions {
     microphone: boolean;
@@ -26,6 +27,7 @@
   const recommended = $derived(
     modelsStore.models.find((m) => m.recommended && m.backend_available)
   );
+  let asking = $state(false);
   const busy = $derived(modelsStore.isDownloading || modelsStore.preparing);
 
   const modelStatus = $derived.by(() => {
@@ -55,6 +57,11 @@
     await modelsStore.download(recommended?.id ?? null);
   }
 
+  function downloadRecommended() {
+    if (recommended?.memory_warning) asking = true;
+    else void modelsStore.download(recommended?.id ?? null);
+  }
+
   onMount(() => {
     void checkPermissions();
     const unlisten = listen('permission-changed', () => void checkPermissions());
@@ -67,6 +74,15 @@
     void checkPermissions();
     void modelsStore.load({ silent: true });
   }}
+/>
+
+<ModelSizeDialog
+  model={asking ? (recommended ?? null) : null}
+  onconfirm={() => {
+    asking = false;
+    void modelsStore.download(recommended?.id ?? null);
+  }}
+  oncancel={() => (asking = false)}
 />
 
 {#if modelMissing || missing}
@@ -84,7 +100,7 @@
           <Button variant="ghost" size="sm" onclick={() => (location.hash = 'speech')}>
             Choose another
           </Button>
-          <Button size="sm" onclick={() => modelsStore.download(recommended?.id ?? null)}>
+          <Button size="sm" onclick={downloadRecommended}>
             Download recommended
           </Button>
         {/if}

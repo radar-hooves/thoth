@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **A warning before a model too big for your computer.** Thoth estimates the memory a model needs, labels the ones likely to be too big, and asks before downloading or switching to one. It never blocks the choice.
 - **Open History from anywhere.** Command-Shift-H (Ctrl-Shift-H on Linux and Windows) opens your History to search; change the key under Settings, Recording.
 - **Paste back where you were.** On macOS, press Return on a result in History and Thoth pastes it into the app you came from.
 - **A light theme.** Choose System, Light or Dark under Settings, App, Appearance. Dark is the default.

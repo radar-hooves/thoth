@@ -20,6 +20,7 @@ use crate::enhancement;
 use crate::platform;
 use crate::shortcuts::manager::shortcut_ids;
 use crate::transcription;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 // =============================================================================
 // Tray State Management
@@ -736,6 +737,34 @@ fn handle_select_audio_device(app: &AppHandle, device_id: Option<String>) {
 /// transcription backend on a background thread so the menu doesn't freeze
 /// (FluidAudio CoreML compilation can take 30-40 s on first use).
 fn handle_select_model(app: &AppHandle, model_id: String) {
+    let warning = transcription::manifest::get_fallback_manifest()
+        .models
+        .iter()
+        .find(|m| m.id == model_id)
+        .and_then(|m| transcription::manifest::to_model_info(m, None).memory_warning);
+    let Some(warning) = warning else {
+        return select_model(app, model_id);
+    };
+    let handle = app.clone();
+    app.dialog()
+        .message(warning)
+        .title("This model may be too big")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Use anyway".into(),
+            "Cancel".into(),
+        ))
+        .show(move |confirmed| {
+            if confirmed {
+                select_model(&handle, model_id);
+            } else {
+                // The menu ticked the item on click; put the tick back.
+                rebuild_tray_menu(&handle);
+            }
+        });
+}
+
+fn select_model(app: &AppHandle, model_id: String) {
     // Save selected model to config
     if let Err(e) = transcription::set_selected_model_id(Some(model_id.clone())) {
         tracing::error!("Failed to save model selection: {}", e);
