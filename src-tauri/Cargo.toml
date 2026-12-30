@@ -156,6 +156,8 @@ tauri-plugin-updater = "2.14"
 
 # macOS-specific
 [target.'cfg(target_os = "macos")'.dependencies]
+# Thread quality-of-service class for a live dictation's transcription.
+libc = "0.2"
 # whisper-rs with Metal GPU acceleration on macOS
 whisper-rs = { version = "0.16", features = ["metal"] }
 objc2 = "0.6"
