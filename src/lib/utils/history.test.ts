@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TranscriptionRecord } from '../stores/history.svelte';
 import {
   dayLabel,
+  emptyLabel,
   filterRecords,
   hasOriginal,
   highlightParts,
@@ -57,6 +58,12 @@ describe('history rules', () => {
     expect(hasOriginal({ ...tidied, enhanced: true })).toBe(true);
     expect(hasOriginal(record('y', { text: 'Same', rawText: 'Same' }))).toBe(false);
     expect(hasOriginal(record('z'))).toBe(false);
+  });
+
+  it('tells a scratched dictation apart from a silent one', () => {
+    const scratched = record('x', { text: '', rawText: 'One. Scratch that.' });
+    expect(emptyLabel(scratched)).toBe('Nothing left after tidying');
+    expect(emptyLabel(record('y', { text: '' }))).toBe('No words came back');
   });
 
   it('starts a preview near a deep match', () => {

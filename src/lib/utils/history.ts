@@ -29,6 +29,11 @@ export function hasOriginal(record: TranscriptionRecord): boolean {
   return !!record.rawText && record.rawText !== record.text;
 }
 
+/** What to say for a record with no text: the recogniser may still have heard words. */
+export function emptyLabel(record: { rawText?: string } | undefined): string {
+  return record?.rawText?.trim() ? 'Nothing left after tidying' : 'No words came back';
+}
+
 export function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }

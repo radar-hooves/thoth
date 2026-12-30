@@ -28,6 +28,10 @@ pub struct FilterOptions {
     /// convention used by macOS Dictation, Dragon and Talon.
     #[serde(default = "default_voice_formatting_commands")]
     pub voice_formatting_commands: bool,
+    /// Whether "scratch that" removes text. Off for audio from a file, where
+    /// nobody is dictating to Thoth.
+    #[serde(default = "default_voice_formatting_commands")]
+    pub scratch_that: bool,
     /// The dictation cleanup stage (numbers, times, money, units, fillers,
     /// Australian spelling). On by default; off skips the stage entirely.
     #[serde(default = "default_dictation_cleanup")]
@@ -54,6 +58,7 @@ impl Default for FilterOptions {
             sentence_case: false,
             apply_dictionary: true,
             voice_formatting_commands: true,
+            scratch_that: true,
             dictation_cleanup: true,
         }
     }
@@ -116,9 +121,21 @@ static SCRATCH_THAT_PATTERN: LazyLock<Regex> =
 static SCRATCH_LEAD_IN_PATTERN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:\b(?:no|wait|actually|sorry|oh)\b[ \t,]*)+\z").unwrap());
 
-/// Where a sentence or line ends. "3.5" is not an end: no space follows.
+/// Where a sentence or line ends, past any closing quote or bracket. "3.5" is
+/// not an end: no space follows.
 static SENTENCE_END_PATTERN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[.!?][ \t]|\n").unwrap());
+    LazyLock::new(|| Regex::new(r#"[.!?…]["'”’)\]]*[ \t]|\n"#).unwrap());
+
+/// A clause that makes a "scratch that" after its comma ordinary speech: it
+/// reports what somebody said, or sets the condition for doing it.
+static PROSE_CLAUSE_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:if|when|whenever|once|unless)\b|\b(?:say|says|said|saying|tell|tells|told|telling|ask|asks|asked|wrote|shouted|yelled|replied)\b(?:\W+\w+){0,2}\W*$")
+        .unwrap()
+});
+
+/// A comma then a conjunction carries the same sentence on.
+static PROSE_TAIL_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^[ \t]*(?:and|or|but)\b").unwrap());
 
 /// The token Parakeet emits for a character its `SentencePiece` vocabulary
 /// lacks: `&` among them, so it says `<unk>` where an ampersand belongs.
@@ -175,6 +192,9 @@ impl OutputFilter {
         // the earlier whitespace pass is spaces-only and cannot collapse them.
         if self.options.voice_formatting_commands {
             result = apply_voice_commands(&result);
+            if self.options.scratch_that {
+                result = apply_scratch_that(&result).trim().to_string();
+            }
         }
 
         result
@@ -270,8 +290,6 @@ pub fn repair_ampersands(text: &str) -> String {
 /// [`VOICE_COMMAND_PATTERN`]), so dictated prose such as "a new line of code" is
 /// left untouched. Any break that lands at the very start or end of the text is
 /// trimmed away.
-///
-/// "scratch that" then drops the sentence before it (see [`apply_scratch_that`]).
 pub fn apply_voice_commands(text: &str) -> String {
     let replaced = VOICE_COMMAND_PATTERN.replace_all(text, |caps: &regex::Captures| {
         let lead = caps.get(1).map_or("", |m| m.as_str());
@@ -291,7 +309,7 @@ pub fn apply_voice_commands(text: &str) -> String {
         format!("{keep}{break_str}")
     });
 
-    apply_scratch_that(&replaced).trim().to_string()
+    replaced.trim().to_string()
 }
 
 /// Drop the text before each "scratch that", back to the previous sentence end
@@ -323,6 +341,10 @@ fn apply_scratch_that(text: &str) -> String {
         if last == 0 && head_blank {
             continue;
         }
+        let comma = caps.get(1).is_some_and(|m| m.as_str() == ",");
+        if is_prose(&head, comma.then(|| &text[end..])) {
+            continue;
+        }
 
         push_after_command(&mut out, &head, capitalise);
         out.truncate(out.trim_end_matches(BLANK).len());
@@ -340,7 +362,7 @@ fn apply_scratch_that(text: &str) -> String {
             out.truncate(keep);
         }
 
-        capitalise = caps.get(1).is_some_and(|m| m.as_str() == ",");
+        capitalise = comma;
         last = end;
     }
 
@@ -349,6 +371,22 @@ fn apply_scratch_that(text: &str) -> String {
     }
     push_after_command(&mut out, &text[last..], capitalise);
     out
+}
+
+/// Whether a command that follows mid-sentence is really part of the sentence.
+/// `after` is what follows the command's comma, when one closes it.
+fn is_prose(head: &str, after: Option<&str>) -> bool {
+    let head = head.trim_end_matches([' ', '\t']);
+    if head.is_empty() || head.ends_with(['.', '!', '?', '\n']) {
+        return false;
+    }
+    let clause = head
+        .trim_end_matches([' ', ','])
+        .rsplit(['.', '!', '?', ',', '\n'])
+        .next()
+        .unwrap_or_default();
+    PROSE_CLAUSE_PATTERN.is_match(clause)
+        || (head.ends_with(',') && after.is_some_and(|a| PROSE_TAIL_PATTERN.is_match(a)))
 }
 
 /// Join what follows a removal: one space between, none around a line break.
@@ -615,6 +653,7 @@ mod tests {
             sentence_case: true,
             apply_dictionary: false, // Disable for test isolation
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
 
@@ -635,6 +674,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
 
@@ -683,6 +723,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
 
@@ -700,6 +741,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
 
@@ -715,12 +757,25 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
         assert_eq!(filter.filter(""), "");
     }
 
     // "scratch that" tests
+
+    fn scratched(heard: &str) -> String {
+        OutputFilter::new(FilterOptions {
+            apply_dictionary: false,
+            dictation_cleanup: false,
+            cleanup_punctuation: false,
+            normalise_whitespace: false,
+            sentence_case: false,
+            ..FilterOptions::default()
+        })
+        .filter(heard)
+    }
 
     #[test]
     fn scratch_that_examples() {
@@ -760,9 +815,25 @@ mod tests {
                 "Third.",
             ),
             ("One. Two. Scratch that, new line, three.", "One.\nthree."),
+            // A closing quote or bracket still ends its sentence.
+            (
+                "He said \"hi.\" Meet at five. Scratch that.",
+                "He said \"hi.\"",
+            ),
+            ("(Draft one.) Meet at five. Scratch that.", "(Draft one.)"),
+            ("Wait… Meet at five. Scratch that.", "Wait…"),
+            // A correction is still heard after a comma.
+            (
+                "Call Sam. Meet when you can, at five, scratch that, at six.",
+                "Call Sam. At six.",
+            ),
+            (
+                "Meet at five. Scratch that, and meet at six.",
+                "And meet at six.",
+            ),
         ];
         for (heard, expected) in cases {
-            assert_eq!(apply_voice_commands(heard), expected, "heard: {heard}");
+            assert_eq!(scratched(heard), expected, "heard: {heard}");
         }
     }
 
@@ -776,9 +847,28 @@ mod tests {
             "Done. Scratch that itch.",
             "He said \"scratch that.\" Then he left.",
             "Fine. Scratch that?",
+            "He told me, scratch that, and left.",
+            "He said, scratch that.",
+            "She said no, scratch that.",
+            "Go on. Tell him, scratch that.",
+            "If it itches, scratch that.",
+            "When the dog asks, scratch that.",
+            "Take the ticket, scratch that, and hand it back.",
         ] {
-            assert_eq!(apply_voice_commands(heard), heard);
+            assert_eq!(scratched(heard), heard);
         }
+    }
+
+    #[test]
+    fn scratch_that_is_ordinary_speech_in_a_file() {
+        let filter = OutputFilter::new(FilterOptions {
+            apply_dictionary: false,
+            dictation_cleanup: false,
+            scratch_that: false,
+            ..FilterOptions::default()
+        });
+        let input = "Meet at five. Scratch that. Meet at six.";
+        assert_eq!(filter.filter(input), input);
     }
 
     #[test]
@@ -873,6 +963,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: true,
+            scratch_that: true,
             dictation_cleanup: true,
         });
         assert_eq!(
@@ -889,6 +980,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
         assert_eq!(
@@ -905,6 +997,7 @@ mod tests {
             sentence_case: true,
             apply_dictionary: false, // Disable for test isolation
             voice_formatting_commands: false,
+            scratch_that: true,
             dictation_cleanup: true,
         });
 
@@ -930,6 +1023,7 @@ mod tests {
             sentence_case: false,
             apply_dictionary: false,
             voice_formatting_commands: true,
+            scratch_that: true,
             dictation_cleanup: true,
         });
 

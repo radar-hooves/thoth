@@ -66,6 +66,10 @@ pub struct PipelineConfig {
     /// Whether to apply spoken commands: "new paragraph" / "new line" become
     /// line breaks and "scratch that" drops the sentence before it
     pub voice_formatting_commands: bool,
+    /// Set for audio that came from a file: nobody was dictating to Thoth, so
+    /// "scratch that" is just words.
+    #[serde(default)]
+    pub from_file: bool,
     /// Whether the dictation cleanup stage runs
     pub dictation_cleanup: bool,
     /// Whether AI enhancement is enabled
@@ -112,6 +116,7 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
         cleanup_punctuation: t.cleanup_punctuation,
         sentence_case: t.sentence_case,
         voice_formatting_commands: t.voice_formatting_commands,
+        from_file: false,
         dictation_cleanup: t.dictation_cleanup,
         enhancement_enabled: e.enabled,
         enhancement_model: e.model.clone(),
@@ -128,6 +133,9 @@ pub(crate) fn effective_pipeline_config() -> Result<PipelineConfig, Error> {
 fn config_or_settings(config: Option<PipelineConfig>) -> Result<PipelineConfig, Error> {
     config.map_or_else(effective_pipeline_config, Ok)
 }
+
+/// What names the converted copy of an imported file in the recordings folder.
+const IMPORT_PREFIX: &str = "thoth_import_";
 
 /// Default enhancement prompt
 const DEFAULT_ENHANCEMENT_PROMPT: &str = r#"Fix grammar and punctuation in the following text.
@@ -865,6 +873,7 @@ pub(crate) fn apply_text_post_processing(
             cleanup_punctuation: config.cleanup_punctuation,
             sentence_case: config.sentence_case,
             voice_formatting_commands: config.voice_formatting_commands,
+            scratch_that: !config.from_file,
             dictation_cleanup: config.dictation_cleanup,
             // The dictionary is applied separately below, gated by
             // config.apply_dictionary. Disable it inside the filter so it
@@ -1515,6 +1524,7 @@ pub async fn pipeline_transcribe_file(
         let mut config = config_or_settings(config)?;
         config.auto_copy = false;
         config.auto_paste = false;
+        config.from_file = true;
 
         // Generate output path for the decoded WAV
         let recordings_dir = crate::config::data_dir().join("Recordings");
@@ -1522,7 +1532,7 @@ pub async fn pipeline_transcribe_file(
             .map_err(|e| format!("Failed to create recordings directory: {}", e))?;
 
         let filename = format!(
-            "thoth_import_{}.wav",
+            "{IMPORT_PREFIX}{}.wav",
             chrono::Utc::now().format("%Y%m%d_%H%M%S")
         );
         let output_wav = recordings_dir.join(&filename);
@@ -1637,6 +1647,9 @@ pub async fn pipeline_retranscribe(
         let mut config = config_or_settings(config)?;
         config.auto_copy = false;
         config.auto_paste = false;
+        config.from_file = std::path::Path::new(audio_path)
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(IMPORT_PREFIX));
 
         // Run the core transcription pipeline
         let output = run_transcription_pipeline(&app, audio_path, &config).await?;
@@ -1844,6 +1857,7 @@ mod tests {
             cleanup_punctuation: false,
             sentence_case: false,
             voice_formatting_commands: false,
+            from_file: false,
             dictation_cleanup: false,
             enhancement_enabled: false,
             enhancement_model: String::new(),
