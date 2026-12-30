@@ -16,7 +16,8 @@
     {
       key: 'voiceFormattingCommands',
       label: 'Voice formatting commands',
-      description: 'Say "new line" or "new paragraph"',
+      description:
+        'Say "new line", "new paragraph" or "scratch that" to drop the sentence you just said (this dictation only)',
     },
     { key: 'normaliseWhitespace', label: 'Normalise whitespace' },
   ] as const;
