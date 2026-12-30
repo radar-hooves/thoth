@@ -13,6 +13,7 @@
   import { formatTotalDuration } from '../utils/format';
   import {
     dayLabel,
+    emptyLabel,
     filterRecords,
     hasOriginal,
     isFiltering,
@@ -368,7 +369,7 @@
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           <p class="max-w-[58ch] text-sm leading-relaxed select-text">
-            {selected.text || 'No words came back'}
+            {selected.text || emptyLabel(selected)}
           </p>
         </div>
         {#if selected.audioPath}
@@ -463,7 +464,7 @@
     {#if pendingDelete.length === 1}
       {@const doomed = items.find((r) => r.id === pendingDelete[0])}
       <div class="bg-muted text-muted-foreground rounded-md px-3 py-2 text-sm italic">
-        <p class="line-clamp-3">{doomed?.text || 'No words came back'}</p>
+        <p class="line-clamp-3">{doomed?.text || emptyLabel(doomed)}</p>
       </div>
     {/if}
     <AlertDialog.Footer>

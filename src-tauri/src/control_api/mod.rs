@@ -515,7 +515,8 @@ pub(crate) async fn submit_transcribe_job(path: String) -> Result<String, String
                 resolved.to_string_lossy().into_owned(),
                 crate::transcription::Priority::Background,
             )?;
-            let config = crate::pipeline::effective_pipeline_config()?;
+            let mut config = crate::pipeline::effective_pipeline_config()?;
+            config.from_file = true;
             crate::pipeline::apply_text_post_processing(raw, &config)
                 .map_err(crate::error::Error::from)
         })

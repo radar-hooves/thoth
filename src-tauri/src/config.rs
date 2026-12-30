@@ -255,9 +255,9 @@ pub struct TranscriptionConfig {
     /// Whether to capitalise the first word of each sentence
     #[serde(default)]
     pub sentence_case: bool,
-    /// Whether to convert spoken formatting commands ("new paragraph" / "new
-    /// line") into line breaks. Defaults on — the dictation convention used by
-    /// macOS Dictation, Dragon and Talon.
+    /// Whether to apply spoken commands: "new paragraph" / "new line" become
+    /// line breaks and "scratch that" drops the sentence before it. Defaults on
+    /// — the dictation convention used by macOS Dictation, Dragon and Talon.
     #[serde(default = "default_true")]
     pub voice_formatting_commands: bool,
     /// Whether the dictation cleanup stage runs (numbers, times, money, units,

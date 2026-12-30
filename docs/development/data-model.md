@@ -65,7 +65,7 @@ The Rust `Transcription` struct serialises these in camelCase. The `trash` table
 | `normalise_whitespace`      | true    | Collapse and trim whitespace               |
 | `cleanup_punctuation`       | true    | Fix spacing around punctuation             |
 | `sentence_case`             | false   | Capitalise sentences                       |
-| `voice_formatting_commands` | true    | "new line" / "new paragraph" become breaks |
+| `voice_formatting_commands` | true    | "new line"/"new paragraph"/"scratch that" |
 | `dictation_cleanup`         | true    | Numbers, units, fillers, AU spelling       |
 | `vocabulary_bias`           | true    | Feed the word lists to Whisper             |
 | `typing_tool`               | auto    | Preferred Linux typing tool                |
