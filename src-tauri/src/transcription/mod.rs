@@ -436,6 +436,57 @@ pub fn transcribe_file(audio_path: String) -> Result<String, Error> {
     })
 }
 
+/// Holds an interactive transcription's thread at the user-initiated class, so
+/// CPU load gives way to it; FluidAudio's tasks and Core ML inherit the class.
+/// Tokio reuses the thread, so dropping this puts back the class it had.
+#[cfg(target_os = "macos")]
+struct RaisedThread {
+    class: libc::qos_class_t,
+    relative_priority: libc::c_int,
+}
+
+#[cfg(target_os = "macos")]
+impl RaisedThread {
+    /// `None` leaves the thread alone: background work, or a class the system
+    /// would not report or change.
+    fn for_priority(priority: Priority) -> Option<Self> {
+        if priority != Priority::Interactive {
+            return None;
+        }
+        let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+        let mut relative_priority = 0;
+        // SAFETY: reads and sets the calling thread's own class; the pointers
+        // are to live locals.
+        let raised = unsafe {
+            libc::pthread_get_qos_class_np(
+                libc::pthread_self(),
+                &mut class,
+                &mut relative_priority,
+            ) == 0
+                // An unspecified class cannot be set again, so never leave one.
+                && !matches!(class, libc::qos_class_t::QOS_CLASS_UNSPECIFIED)
+                && libc::pthread_set_qos_class_self_np(
+                    libc::qos_class_t::QOS_CLASS_USER_INITIATED,
+                    0,
+                ) == 0
+        };
+        raised.then_some(Self {
+            class,
+            relative_priority,
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for RaisedThread {
+    fn drop(&mut self) {
+        // SAFETY: sets the calling thread's own class; no pointers.
+        unsafe {
+            libc::pthread_set_qos_class_self_np(self.class, self.relative_priority);
+        }
+    }
+}
+
 /// Transcribe a file at an explicit [`Priority`].
 ///
 /// See [`transcription::gate`](gate) for why the tier matters: the model is a
@@ -445,6 +496,9 @@ pub fn transcribe_file_with_priority(
     audio_path: String,
     priority: Priority,
 ) -> Result<String, Error> {
+    #[cfg(target_os = "macos")]
+    let _raised = RaisedThread::for_priority(priority);
+
     let input = PathBuf::from(&audio_path);
 
     // Decide whether a transcode is needed.
@@ -1068,5 +1122,43 @@ mod tests {
             model_directory_for_selection(Some(configured)),
             manifest::get_model_directory(resolved)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_live_dictation_raises_its_thread_and_puts_the_class_back() {
+        use libc::qos_class_t::{QOS_CLASS_USER_INITIATED, QOS_CLASS_UTILITY};
+
+        fn class() -> (u32, i32) {
+            let (mut class, mut relative) = (libc::qos_class_t::QOS_CLASS_UNSPECIFIED, 0);
+            // SAFETY: reads the calling thread's own class into live locals.
+            let status = unsafe {
+                libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut relative)
+            };
+            assert_eq!(status, 0);
+            (class as u32, relative)
+        }
+
+        // A thread as Tokio makes it, then one already at a class of its own.
+        for start in [None, Some(QOS_CLASS_UTILITY)] {
+            std::thread::spawn(move || {
+                if let Some(start) = start {
+                    // SAFETY: sets the calling thread's own class; no pointers.
+                    assert_eq!(unsafe { libc::pthread_set_qos_class_self_np(start, -1) }, 0);
+                }
+                let before = class();
+
+                let held = RaisedThread::for_priority(Priority::Background);
+                assert_eq!(class(), before, "a background job was touched");
+                drop(held);
+
+                let held = RaisedThread::for_priority(Priority::Interactive);
+                assert_eq!(class(), (QOS_CLASS_USER_INITIATED as u32, 0));
+                drop(held);
+                assert_eq!(class(), before);
+            })
+            .join()
+            .unwrap();
+        }
     }
 }

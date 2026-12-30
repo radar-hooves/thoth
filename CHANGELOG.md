@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dictation stays quick while your Mac is busy.** A build or other heavy work used to slow transcription on a Mac; now it gets in the way far less.
+
 ## [2026.12.9] - 2026-12-30
 
 ### Added
