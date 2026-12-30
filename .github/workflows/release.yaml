@@ -225,3 +225,4 @@ jobs:
           set -euo pipefail
           bash scripts/check-release-writable.sh
           bash scripts/publish-release.sh "$GITHUB_REF_NAME"
+          bash scripts/publish-update-feed.sh "$GITHUB_REF_NAME"

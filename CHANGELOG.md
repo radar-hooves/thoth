@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **Updates from a private repository.** Thoth signs its update check with the GitHub CLI's login on your computer, if there is one; it carries no key of its own. A computer without one needs new versions installed by hand. Install this version on every computer before the repository becomes private.
 - **Open History from anywhere.** Command-Shift-H (Ctrl-Shift-H on Linux and Windows) opens your History to search; change the key under Settings, Recording.
 - **Paste back where you were.** On macOS, press Return on a result in History and Thoth pastes it into the app you came from.
 - **A light theme.** Choose System, Light or Dark under Settings, App, Appearance. Dark is the default.
