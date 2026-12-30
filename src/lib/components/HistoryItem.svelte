@@ -3,7 +3,7 @@
   import * as ContextMenu from '@poodle64/ui/context-menu';
   import type { TranscriptionRecord } from '../stores/history.svelte';
   import { formatTotalDuration } from '../utils/format';
-  import { isImport, previewText, timeLabel } from '../utils/history';
+  import { isImport, previewText, timeLabel, emptyLabel } from '../utils/history';
   import Highlight from './Highlight.svelte';
 
   interface Props {
@@ -58,7 +58,7 @@
               {#if preview}
                 <Highlight text={preview} {query} />
               {:else}
-                <span class="text-muted-foreground italic">No words came back</span>
+                <span class="text-muted-foreground italic">{emptyLabel(item)}</span>
               {/if}
             </p>
             {#if selected && query.trim()}
