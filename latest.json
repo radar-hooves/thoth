@@ -1,0 +1,39 @@
+{
+  "version": "2027.1.0",
+  "notes": "See the assets below to download this version and install.",
+  "pub_date": "2027-01-01T12:25:43.965Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb2FvNFpYMmh3K0U5TkNDQmgwOWFodFNEWlVpVThod3NRSk02djIxV2ZYdEU4RnV0d0RrMHl0Mi8wdVhtYTlhVk4raXUrOHQyVW82V29WOGw1MmZoSmdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA1ODI5CWZpbGU6VGhvdGguYXBwLnRhci5negl2ZXJzaW9uOjIwMjcuMS4wClEzaHIxLzVvdXRrR0k1eGNYdnhmWDFpRXNPRU9EeEdONTNVekFYek1rWGdUanZiR3lGOGZobDhqSHRCT3FOL0RRbmVjTFR5aUF0aHE3cE5SZVh6ZERRPT0K",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983590350"
+    },
+    "darwin-aarch64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb2FvNFpYMmh3K0U5TkNDQmgwOWFodFNEWlVpVThod3NRSk02djIxV2ZYdEU4RnV0d0RrMHl0Mi8wdVhtYTlhVk4raXUrOHQyVW82V29WOGw1MmZoSmdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA1ODI5CWZpbGU6VGhvdGguYXBwLnRhci5negl2ZXJzaW9uOjIwMjcuMS4wClEzaHIxLzVvdXRrR0k1eGNYdnhmWDFpRXNPRU9EeEdONTNVekFYek1rWGdUanZiR3lGOGZobDhqSHRCT3FOL0RRbmVjTFR5aUF0aHE3cE5SZVh6ZERRPT0K",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983590350"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb1lvTlFPdFpiOGNrZ0xCQVB6U0RHZ2Z3Wmp5bU56Zkw3MVJ5Qmx4bUxyVFdLOGIwMzJGOU1xSEtBdjVxQ3MyaEsrekZXSldSUnVhRVQ4dWhHQkpJS3drPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA1OTAwCWZpbGU6VGhvdGhfMjAyNy4xLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjoyMDI3LjEuMApmZGUrWjhBaFA5SnpDS2tXTUtORzgrL0dNYW4xY2FGTGdSL096by8zeEdLVjRxWTFxV1I4alJsY2wrZWQzNW9XQjFoMmlzWmh4bVZLd3lkR0VKcDVEdz09Cg==",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983595121"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb1lvTlFPdFpiOGNrZ0xCQVB6U0RHZ2Z3Wmp5bU56Zkw3MVJ5Qmx4bUxyVFdLOGIwMzJGOU1xSEtBdjVxQ3MyaEsrekZXSldSUnVhRVQ4dWhHQkpJS3drPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA1OTAwCWZpbGU6VGhvdGhfMjAyNy4xLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjoyMDI3LjEuMApmZGUrWjhBaFA5SnpDS2tXTUtORzgrL0dNYW4xY2FGTGdSL096by8zeEdLVjRxWTFxV1I4alJsY2wrZWQzNW9XQjFoMmlzWmh4bVZLd3lkR0VKcDVEdz09Cg==",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983595121"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb1NjcW1ZMTFDNWpXTFM5Zk9wVStmTE92SDIwYWg5a0hwQ2pDeERVVmxNbDVVSFhDK2RpQlhUOWgwNXpPU2k5bDlmL0RNbGwvWUpENnd6OVZGZHg3RWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA1OTAwCWZpbGU6VGhvdGhfMjAyNy4xLjBfYW1kNjQuZGViCXZlcnNpb246MjAyNy4xLjAKekh3czMxS1JvbEdFZmJqaytkS1BIeGc0dXJtdTJ6Y05oWGowd0NWRzF6Ui9WYVRWS0I4M1BuRk1kTWZCQ1h5c3NYM2NINHpxcWRlK1Z6TDZhQmIyQnc9PQo=",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983593889"
+    },
+    "linux-x86_64-rpm": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb1YxY0NiOE5kYjB0RHdlZ0ZTYnpadG1taHJhd0VLMTFkMWtia0JZc1cybXNIN3NvSjJ6VFpWTGlsL21Zek5NNUNiMGlDWEY5STBDdnBaVm05NWpLTkE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA1OTAwCWZpbGU6VGhvdGgtMjAyNy4xLjAtMS54ODZfNjQucnBtCXZlcnNpb246MjAyNy4xLjAKSzd6YjY2anpMVlpEUEtvUlo5SWJSem03TjJsam9Bbmd6TC84RHBGZ0Z4NzNHV3NxL212NjBUWUprK2lUMlcyazZkcFZSOHN0SGVvY2NCSFhiN3VDQUE9PQo=",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983594019"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb1RUVWJLRGRmUDBPUDFkazJXTDJyclRnZzFWZDZGK1dyek9FQk1Bcm5vRDdXd0NHOTlSSWRJTGRqL2hkclBkbkh6NldXbS9HOW94UlgyRFRrQVdBMndFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA2MzIxCWZpbGU6VGhvdGhfMjAyNy4xLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIwMjcuMS4wClo2cEV4Vm40U0JNdjZ5aDFUSTVkYWdZY3FZSUtXR2R4UnV1V0NxZExWa3VGV2ZvN0FOdER1Rmt6T0pHbVI2WHdXRUhyOEIrcVJjNGkzcEF2TG5nL0RRPT0K",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983623715"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNTA2YXIzNTZQb1RUVWJLRGRmUDBPUDFkazJXTDJyclRnZzFWZDZGK1dyek9FQk1Bcm5vRDdXd0NHOTlSSWRJTGRqL2hkclBkbkh6NldXbS9HOW94UlgyRFRrQVdBMndFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODA2MzIxCWZpbGU6VGhvdGhfMjAyNy4xLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIwMjcuMS4wClo2cEV4Vm40U0JNdjZ5aDFUSTVkYWdZY3FZSUtXR2R4UnV1V0NxZExWa3VGV2ZvN0FOdER1Rmt6T0pHbVI2WHdXRUhyOEIrcVJjNGkzcEF2TG5nL0RRPT0K",
+      "url": "https://api.github.com/repos/radar-hooves/thoth/releases/assets/983623715"
+    }
+  }
+}
