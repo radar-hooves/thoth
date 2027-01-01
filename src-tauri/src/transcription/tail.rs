@@ -1,14 +1,24 @@
-//! Recover words the engine dropped from the end of a take.
+//! The end of a take: recover words the engine dropped, and keep out words it
+//! invented.
 //!
 //! FluidAudio sometimes ends a take early. Decoding the last few seconds on
 //! their own recovers the words, so the engine decodes that clip and
 //! [`splice_tail`] appends whatever the main transcript lacks. Deterministic
 //! word matching, no model.
+//!
+//! The engines also close a take with a word nobody said. FluidAudio writes it
+//! over a last segment holding only the quiet, clicks or knocks after the last
+//! word ([`is_trailing_quiet`]), which is therefore not decoded. A closing hum
+//! from any other audio is dropped by [`drop_closing_filler`].
 
 #![cfg_attr(
     not(all(target_os = "macos", feature = "fluidaudio")),
     allow(dead_code)
 )]
+
+use crate::audio::speech_gate::{GATE_SAMPLE_RATE, sustained_speech_end};
+use regex::Regex;
+use std::sync::LazyLock;
 
 /// Seconds of audio at the end of a take decoded on its own.
 pub(crate) const TAIL_SECS: f32 = 5.0;
@@ -27,6 +37,36 @@ const END_WINDOW_SECS: f32 = 1.0;
 /// speech level (90th percentile). Measured on 1,491 takes: splices onto a
 /// ratio below 0.22 were invented endings; real recoveries sat at 0.31 or more.
 const END_MIN_REL: f32 = 0.30;
+
+/// Consecutive 30 ms voice-detector frames that count as a spoken word. The
+/// detector reads a burst about two frames longer than it is: a 0.1 s click
+/// reads as 5 or 6, a 0.2 s word as 10 or 11.
+const SUSTAINED_FRAMES: u32 = 8;
+
+/// A longer last segment is decoded whatever the detector says, which can miss
+/// quiet speech: over 591 takes, every word invented on a segment without
+/// speech came from one of at most 1.8 s, and a 6 s one held 14 real words.
+const QUIET_MAX_SECS: f32 = 2.0;
+
+/// True when `samples[begin..]`, the end of a take, is short and starts after
+/// the take's last sustained speech.
+pub(crate) fn is_trailing_quiet(samples: &[f32], begin: usize, rate: u32) -> bool {
+    rate == GATE_SAMPLE_RATE
+        && (samples.len() - begin) as f32 <= QUIET_MAX_SECS * rate as f32
+        && sustained_speech_end(samples, SUSTAINED_FRAMES).is_some_and(|end| end <= begin)
+}
+
+/// A closing hum after a finished sentence. Nobody dictates these on purpose,
+/// unlike "yeah" or "thank you", which are never dropped for their text.
+static CLOSING_FILLER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)([.!?])\s+(?:mm(?:[- ]?(?:hm+|mm+))?|mhm|hmm+)[.!?]?\s*$")
+        .expect("valid regex")
+});
+
+/// Remove a lone closing hum. A take that is only that word is kept whole.
+pub(crate) fn drop_closing_filler(text: &str) -> String {
+    CLOSING_FILLER.replace(text, "$1").into_owned()
+}
 
 /// True when the last second of the take carries speech-level audio.
 ///
@@ -257,6 +297,90 @@ mod tests {
         let mut take = tone(8.0, 0.2);
         take.extend(tone(3.0, 0.002));
         assert!(!ends_in_speech(&take, 16_000));
+    }
+
+    #[test]
+    fn closing_hum_is_dropped_after_a_finished_sentence() {
+        for hum in ["Mm-hmm.", "Mm hmm.", "Mm-mm.", "Mm.", "Hmm.", "mhm"] {
+            assert_eq!(
+                drop_closing_filler(&format!("Send it today. {hum}")),
+                "Send it today.",
+                "{hum}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lone_hum_or_a_spoken_word_is_kept() {
+        for text in [
+            "Mm-hmm.",
+            "The gap is 5 mm.",
+            "I said, mm.",
+            "It is done. Yeah.",
+            "It is done. Thank you.",
+        ] {
+            assert_eq!(drop_closing_filler(text), text);
+        }
+    }
+
+    /// A buzz with the harmonics of a voice, which the detector reads as speech.
+    fn voice(secs: f32) -> Vec<f32> {
+        (0..(16_000.0 * secs) as usize)
+            .map(|i| {
+                let t = i as f32 / 16_000.0 * std::f32::consts::TAU * 140.0;
+                (1..20)
+                    .map(|k| (t * k as f32).sin() / k as f32)
+                    .sum::<f32>()
+                    * 0.1
+            })
+            .collect()
+    }
+
+    fn quiet(secs: f32) -> Vec<f32> {
+        vec![0.0; (16_000.0 * secs) as usize]
+    }
+
+    /// A decaying 0.1 s burst of noise.
+    fn click() -> Vec<f32> {
+        let mut seed = 1u32;
+        (0..1_600)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 16) as f32 / 32_768.0 - 1.0;
+                noise * 0.5 * (-(i as f32) / 320.0).exp()
+            })
+            .collect()
+    }
+
+    /// Whether what follows one second of speech and half a second of quiet is
+    /// trailing quiet.
+    fn after_speech_is_quiet(rest: &[Vec<f32>]) -> bool {
+        let head = [voice(1.0), quiet(0.5)].concat();
+        let take = [head.clone(), rest.concat()].concat();
+        is_trailing_quiet(&take, head.len(), 16_000)
+    }
+
+    #[test]
+    fn quiet_and_clicks_after_the_last_word_are_trailing_quiet() {
+        assert!(after_speech_is_quiet(&[quiet(0.5)]));
+        assert!(after_speech_is_quiet(&[quiet(0.2), click(), quiet(0.7)]));
+        let three = [click(), quiet(0.3), click(), quiet(0.3), click()];
+        assert!(after_speech_is_quiet(&three));
+    }
+
+    #[test]
+    fn a_short_word_after_a_pause_is_not_trailing_quiet() {
+        assert!(!after_speech_is_quiet(&[
+            quiet(0.2),
+            voice(0.2),
+            quiet(0.7)
+        ]));
+    }
+
+    #[test]
+    fn a_long_ending_or_a_take_without_speech_is_decoded() {
+        assert!(!after_speech_is_quiet(&[quiet(3.0)]));
+        assert!(!is_trailing_quiet(&quiet(1.5), 8_000, 16_000));
     }
 
     #[test]

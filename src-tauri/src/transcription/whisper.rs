@@ -215,15 +215,19 @@ impl WhisperTranscriptionService {
             .map_err(|e| anyhow!("Transcription failed: {:?}", e))?;
 
         // Collect results using the iterator API
-        let mut text = String::new();
+        let mut segments: Vec<(String, f32)> = Vec::new();
         for segment in state.as_iter() {
             if let Ok(segment_text) = segment.to_str() {
-                if !text.is_empty() {
-                    text.push(' ');
-                }
-                text.push_str(segment_text);
+                segments.push((segment_text.to_string(), segment.no_speech_probability()));
             }
         }
+        if let [_, .., (last, no_speech)] = segments.as_slice()
+            && is_invented_sign_off(last, *no_speech)
+        {
+            segments.pop();
+        }
+        let parts: Vec<&str> = segments.iter().map(|(text, _)| text.as_str()).collect();
+        let text = super::tail::drop_closing_filler(parts.join(" ").trim());
 
         let duration = start.elapsed();
         let audio_duration = samples.len() as f32 / 16000.0;
@@ -236,10 +240,24 @@ impl WhisperTranscriptionService {
             rtf
         );
 
-        tracing::info!("Transcription result: {} chars", text.trim().len());
+        tracing::info!("Transcription result: {} chars", text.len());
 
-        Ok(text.trim().to_string())
+        Ok(text)
     }
+}
+
+/// A stock sign-off whisper writes over audio its own no-speech signal calls
+/// silent, at the `no_speech_thold` whisper.cpp itself defaults to.
+fn is_invented_sign_off(segment: &str, no_speech_probability: f32) -> bool {
+    let words = segment
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .to_ascii_lowercase();
+    no_speech_probability > 0.6
+        && matches!(
+            words.as_str(),
+            "thank you" | "thanks" | "thanks for watching" | "thank you for watching"
+        )
 }
 
 /// Get the default whisper model directory path
@@ -262,6 +280,13 @@ mod tests {
         let dir = get_whisper_model_directory();
         assert!(dir.ends_with("whisper"));
         assert!(dir.to_string_lossy().contains(".thoth"));
+    }
+
+    #[test]
+    fn a_sign_off_is_invented_only_over_no_speech() {
+        assert!(is_invented_sign_off(" Thanks for watching!", 0.9));
+        assert!(!is_invented_sign_off(" Thanks for watching!", 0.1));
+        assert!(!is_invented_sign_off(" Send it today.", 0.9));
     }
 
     #[test]

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - **Dictation stays quick while your Mac is busy.** A build or other heavy work used to slow transcription on a Mac; now it gets in the way far less.
+- **No more words you never said at the end.** A dictation no longer picks up a closing "Mm-hmm" or "Yeah" from the quiet, clicks and knocks after you stop talking.
 
 ## [2026.12.9] - 2026-12-30
 

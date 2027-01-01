@@ -31,6 +31,8 @@ Microphone → cpal callback → channel → writer thread → WAV
 
 The loaded backend is FluidAudio (Apple Neural Engine), whisper.cpp or Sherpa-ONNX Parakeet. Input that is not 16 kHz mono Int16 WAV is transcoded to a temporary file, and silent audio is skipped. A priority gate puts dictation ahead of background file jobs.
 
+The engines can close a take with a word nobody said. FluidAudio decodes a long take in segments, and a last segment of at most 2 s that starts after the last sustained speech is not decoded (`tail::is_trailing_quiet`). Both FluidAudio and whisper.cpp drop a closing "Mm-hmm" or "Hmm" after a finished sentence; whisper.cpp also drops a closing "thank you" or "thanks for watching" segment its no-speech signal marks as silent.
+
 ## Post-Processing
 
 - **Filtering** (`transcription/filter.rs`, `itn.rs`): whitespace, punctuation, spoken formatting commands and dictation cleanup.
