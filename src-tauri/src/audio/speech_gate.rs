@@ -319,6 +319,28 @@ pub fn speech_activity() -> &'static SpeechActivity {
     &SPEECH_ACTIVITY
 }
 
+/// Sample offset just past the last run of at least `min_frames` consecutive
+/// 30 ms speech frames in 16 kHz audio, or `None` when no run is that long.
+///
+/// A click or a knock reads as a few frames; a spoken word reads as more.
+pub fn sustained_speech_end(samples: &[f32], min_frames: u32) -> Option<usize> {
+    let mut detector = WebRtcDetector::new(VadFrameDuration::Ms30);
+    let frame = detector.frame_samples();
+    let mut run = 0;
+    let mut end = None;
+    for (i, chunk) in samples.chunks_exact(frame).enumerate() {
+        run = if detector.probability(chunk) >= 0.5 {
+            run + 1
+        } else {
+            0
+        };
+        if run >= min_frames {
+            end = Some((i + 1) * frame);
+        }
+    }
+    end
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
