@@ -6088,7 +6088,7 @@ dependencies = [
 
 [[package]]
 name = "thoth"
-version = "2026.12.9"
+version = "2027.1.0"
 dependencies = [
  "anyhow",
  "arboard",
