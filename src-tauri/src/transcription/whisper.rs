@@ -185,9 +185,19 @@ impl WhisperTranscriptionService {
         // `Drop`, so each call leaks its own copy — a few hundred bytes per
         // dictation, capped by `bias::MAX_PROMPT_CHARS`, and only when the user
         // has terms configured.
-        if let Some(prompt) = bias {
-            tracing::debug!("Biasing decoding with {} chars of vocabulary", prompt.len());
-            params.set_initial_prompt(prompt);
+        //
+        // Past one 30 s window, whisper.cpp feeds each window the text it just
+        // decoded, and a long take locks into repeating one sentence for the
+        // rest of the recording. Dropping that text context also drops the
+        // prompt (it lives in the same context), so the bias is kept only for
+        // a take that fits one window, where there is no past text to repeat.
+        let single_window = samples.len() <= WHISPER_WINDOW_SAMPLES;
+        match bias {
+            Some(prompt) if single_window => {
+                tracing::debug!("Biasing decoding with {} chars of vocabulary", prompt.len());
+                params.set_initial_prompt(prompt);
+            }
+            _ => params.set_n_max_text_ctx(0),
         }
 
         // The language is told, never detected: detection costs an extra pass.
@@ -214,9 +224,19 @@ impl WhisperTranscriptionService {
             .full(params, samples)
             .map_err(|e| anyhow!("Transcription failed: {:?}", e))?;
 
+        // A last window holding only the padding, quiet or a click after the
+        // final word decodes to an invented "Thank you." that whisper's
+        // no-speech signal does not always flag; FluidAudio's rule drops it.
+
         // Collect results using the iterator API
         let mut segments: Vec<(String, f32)> = Vec::new();
         for segment in state.as_iter() {
+            let begin = (segment.start_timestamp().max(0) as usize * 160).min(samples.len());
+            let text = segment.to_str().unwrap_or("");
+            if begin > 0 && super::tail::is_invented_ending(samples, begin, 16_000, text) {
+                tracing::debug!("Dropping segment decoded from trailing silence: {:?}", text);
+                continue;
+            }
             if let Ok(segment_text) = segment.to_str() {
                 segments.push((segment_text.to_string(), segment.no_speech_probability()));
             }
@@ -259,6 +279,9 @@ fn is_invented_sign_off(segment: &str, no_speech_probability: f32) -> bool {
             "thank you" | "thanks" | "thanks for watching" | "thank you for watching"
         )
 }
+
+/// Whisper decodes in 30 s windows of 16 kHz audio.
+const WHISPER_WINDOW_SAMPLES: usize = 30 * 16_000;
 
 /// Get the default whisper model directory path
 pub fn get_whisper_model_directory() -> PathBuf {

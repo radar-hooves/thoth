@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Long dictations no longer repeat one sentence over and over.** Whisper could lock onto a sentence and write it for the rest of a recording, losing everything said after it; it now decodes each 30-second stretch on its own. The vocabulary hint from your dictionary still applies to dictations of 30 seconds or less; longer ones rely on the dictionary's corrections afterwards.
+- **No more "Thank you" you never said at the end.** Whisper no longer closes a dictation with a short phrase written over the quiet, noise or padding after your last word.
+
 ## [2027.1.0] - 2027-01-01
 
 ### Fixed
